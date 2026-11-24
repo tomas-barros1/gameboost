@@ -2,6 +2,7 @@
 
 mod config;
 mod sys;
+mod tray;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -24,11 +25,14 @@ fn wifi_flag() -> PathBuf {
     config::data_dir("LOCALAPPDATA").join("wifi.flag")
 }
 
+fn log_path() -> PathBuf {
+    config::data_dir("LOCALAPPDATA").join("gameboost.log")
+}
+
 fn log(msg: &str) {
-    let dir = config::data_dir("LOCALAPPDATA");
-    let path = dir.join("gameboost.log");
+    let path = log_path();
     if fs::metadata(&path).map(|m| m.len() > 512 * 1024).unwrap_or(false) {
-        let _ = fs::rename(&path, dir.join("gameboost.log.1"));
+        let _ = fs::rename(&path, config::data_dir("LOCALAPPDATA").join("gameboost.log.1"));
     }
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "[{}] {}", sys::timestamp(), msg);
@@ -174,6 +178,94 @@ fn autostart(on: bool) {
     log(&format!("autostart {} -> {}", if on { "on" } else { "off" }, if ok { "ok" } else { "falhou" }));
 }
 
+fn open_config() {
+    let p = config::config_path();
+    if !p.exists() {
+        let _ = config::load();
+    }
+    tray::open_path(&p);
+}
+
+fn open_log() {
+    let p = log_path();
+    if !p.exists() {
+        log("log aberto pelo usuário");
+    }
+    tray::open_path(&p);
+}
+
+fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
+    let load = || {
+        let (mut c, warn) = config::load();
+        if let Some(w) = warn {
+            log(&w);
+        }
+        c.high_performance_plan &= !no_power;
+        c
+    };
+    let mut cfg = load();
+    let mut lists = Lists::new(&cfg);
+    let mut cfg_time = config::mtime();
+    let mut session: Option<Session> = None;
+    let mut was_paused = false;
+    log("iniciado");
+
+    while !tray.should_quit() {
+        if config::mtime() != cfg_time {
+            cfg_time = config::mtime();
+            cfg = load();
+            lists = Lists::new(&cfg);
+            log("configuração recarregada");
+        }
+
+        let paused = tray.is_paused();
+        if paused {
+            if !was_paused {
+                if let Some(s) = session.take() {
+                    let procs = sys::snapshot();
+                    s.stop(&procs);
+                }
+                log("pausado pelo usuário");
+                was_paused = true;
+            }
+            tray.set_status("GameBoost — Pausado");
+            tray.wait(Duration::from_millis(cfg.poll_interval_ms.max(500)), paused);
+            continue;
+        } else if was_paused {
+            log("retomado pelo usuário");
+            was_paused = false;
+        }
+
+        let procs = sys::snapshot();
+        let active_game = procs.iter().find(|p| lists.games.contains(&p.name)).map(|p| p.name.as_str());
+
+        if let Some(game) = active_game {
+            if session.is_none() {
+                session = Some(Session::start(&cfg));
+            }
+            if let Some(s) = session.as_mut() {
+                s.last_seen = Instant::now();
+                s.apply(&cfg, &lists, &procs);
+            }
+            tray.set_status(format!("GameBoost — Em jogo: {game}"));
+        } else if session.as_ref().is_some_and(|s| s.last_seen.elapsed() > Duration::from_secs(cfg.exit_grace_secs)) {
+            session.take().unwrap().stop(&procs);
+            tray.set_status("GameBoost — Ocioso");
+        } else if session.is_none() {
+            tray.set_status("GameBoost — Ocioso");
+        }
+
+        let ms = if session.is_some() { cfg.active_poll_interval_ms } else { cfg.poll_interval_ms };
+        tray.wait(Duration::from_millis(ms.max(500)), paused);
+    }
+
+    if let Some(s) = session.take() {
+        let procs = sys::snapshot();
+        s.stop(&procs);
+    }
+    log("encerrado");
+}
+
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("--install") => return autostart(true),
@@ -188,46 +280,11 @@ fn main() {
 
     // igual ao original: --no-adjust-power-profile não mexe no plano de energia
     let no_power = std::env::args().any(|a| a == "--no-adjust-power-profile");
-    let load = || {
-        let (mut c, warn) = config::load();
-        if let Some(w) = warn {
-            log(&w);
-        }
-        c.high_performance_plan &= !no_power;
-        c
-    };
-    let mut cfg = load();
-    let mut lists = Lists::new(&cfg);
-    let mut cfg_time = config::mtime();
-    let mut session: Option<Session> = None;
-    log("iniciado");
+    let tray_state = tray::init(open_config, open_log);
+    let worker = std::thread::spawn(move || worker_loop(tray_state, no_power));
 
-    loop {
-        if config::mtime() != cfg_time {
-            cfg_time = config::mtime();
-            cfg = load();
-            lists = Lists::new(&cfg);
-            log("configuração recarregada");
-        }
-
-        let procs = sys::snapshot();
-        let game_up = procs.iter().any(|p| lists.games.contains(&p.name));
-
-        if game_up {
-            if session.is_none() {
-                session = Some(Session::start(&cfg));
-            }
-            if let Some(s) = session.as_mut() {
-                s.last_seen = Instant::now();
-                s.apply(&cfg, &lists, &procs);
-            }
-        } else if session.as_ref().is_some_and(|s| s.last_seen.elapsed() > Duration::from_secs(cfg.exit_grace_secs)) {
-            session.take().unwrap().stop(&procs);
-        }
-
-        let ms = if session.is_some() { cfg.active_poll_interval_ms } else { cfg.poll_interval_ms };
-        std::thread::sleep(Duration::from_millis(ms.max(500)));
-    }
+    tray::run(tray_state);
+    let _ = worker.join();
 }
 
 #[cfg(test)]
