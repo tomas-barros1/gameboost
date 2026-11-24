@@ -2,6 +2,8 @@
 
 Reescrita em Rust do **GameBoostHD**: um `.exe` único, leve, sem janela e sem instalador, que prioriza jogos no Windows automaticamente.
 
+**Novidades 0.3.0:** ícone na bandeja do sistema (tray) com pausar/retomar e encerramento limpo, validação de `config.toml` com avisos no log, testes unitários e ícone próprio embutido no `.exe`.
+
 ## O que faz
 - **Detecta jogos** pelo nome do executável (`.exe`) e inicia uma sessão ativa.
 - **Rebaixa apps em segundo plano** para prioridade `idle` (ou `below_normal`), ativa **EcoQoS** e reduz a **prioridade de memória** (`MEMORY_PRIORITY_VERY_LOW`).
@@ -14,7 +16,9 @@ Reescrita em Rust do **GameBoostHD**: um `.exe` único, leve, sem janela e sem i
 
 ## Uso e opções de linha de comando
 
-Basta executar `gameboost.exe` (roda em segundo plano em instância única).
+Basta executar `gameboost.exe` (roda em instância única com ícone na bandeja do sistema).
+
+Pelo menu do ícone na bandeja (clique direito ou duplo clique), é possível ver o status atual (*Ocioso*, *Em jogo* ou *Pausado*), **Pausar / Retomar**, **Abrir config.toml**, **Abrir log** e **Sair** restaurando todas as configurações.
 
 | Argumento | Efeito |
 |---|---|

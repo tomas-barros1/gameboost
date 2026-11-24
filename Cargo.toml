@@ -1,6 +1,6 @@
 [package]
 name = "gameboost"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Prioriza jogos no Windows: baixa prioridade/EcoQoS de apps em segundo plano, plano High Performance e Wi-Fi em media streaming mode"
 
