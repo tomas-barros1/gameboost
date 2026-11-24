@@ -1,0 +1,43 @@
+# GameBoost — configuração (recarregada automaticamente ao salvar o arquivo)
+# Qualquer chave que você colocar aqui substitui o padrão embutido no programa.
+# Use extra_games / extra_background para APENAS ADICIONAR itens às listas padrão.
+
+poll_interval_ms        = 5000   # checagem de jogos quando ocioso (o original usa 15000)
+active_poll_interval_ms = 3000   # checagem durante o jogo (pega processos novos)
+exit_grace_secs         = 6      # espera antes de restaurar (jogos que reiniciam o .exe)
+
+high_performance_plan = true     # troca o plano de energia e restaura depois
+wifi_media_mode       = true     # Wi-Fi em media streaming mode (evita scan em segundo plano)
+eco_qos               = true     # marca apps de fundo como EcoQoS
+low_memory_priority   = true     # prioridade de memória baixa p/ apps de fundo
+background_priority   = "idle"   # "idle" (como o original) ou "below_normal"
+boost_game            = false    # sobe o jogo para "above normal"
+
+games = [
+    # --- jogos mais comuns (detectados pelo nome do .exe) ---
+    "leagueclient.exe", "valorant.exe", "fortniteclient-win64-shipping.exe",
+    "eldenring.exe", "cyberpunk2077.exe", "gta5.exe", "fifa23.exe", "fifa24.exe",
+    "apex.exe", "warzone.exe", "overwatch.exe", "pubg.exe", "cs2.exe", "dota2.exe",
+    "rocketleague.exe", "minecraft.exe", "robloxplayerbeta.exe", "amongus.exe",
+    "forza horizon 5.exe", "haloinfinite.exe", "battlefield2042.exe", "thefinals.exe",
+    "diablo iv.exe", "call of duty modern warfare.exe",
+]
+
+background = [
+    # --- lista original do GameBoostHD (extraída do binário) ---
+    "chrome.exe", "battle.net.exe", "battle.net helper.exe", "steam.exe",
+    "devenv.exe", "qbittorrent.exe", "utorrent.exe", "displayfusion.exe",
+    "steamwebhelper.exe", "opera.exe", "iexplore.exe", "firefox.exe", "msedge.exe",
+    "leagueclientuxrender.exe", "leagueclientux.exe", "skypebrowserhost.exe",
+    "bethesdanethelper.exe", "bethesdanetlauncher.exe", "slack.exe",
+    "fortnitelauncher.exe", "dropbox.exe", "qtwebengineprocess.exe",
+    "riotclientservices.exe", "riotclientux.exe", "riotclientuxrender.exe",
+    "msedgewebview2.exe",
+    # --- extras desta versão ---
+    "epicgameslauncher.exe", "epicwebhelper.exe", "eadesktop.exe", "origin.exe",
+    "upc.exe", "galaxyclient.exe", "brave.exe", "vivaldi.exe",
+    "spotify.exe", "onedrive.exe",
+]
+
+extra_games      = []
+extra_background = []
