@@ -115,4 +115,18 @@ mod tests {
         assert!(warn.is_some());
         assert_eq!(cfg.poll_interval_ms, 5000);
     }
+
+    #[test]
+    fn games_and_background_do_not_overlap_and_exclude_launchers() {
+        let (cfg, _) = parse_merged(None);
+        for g in &cfg.games {
+            assert_eq!(g, &g.to_lowercase(), "game exe deve estar em minúsculas: {g}");
+            assert!(
+                !cfg.background.iter().any(|b| b.eq_ignore_ascii_case(g)),
+                "{g} está em games e background ao mesmo tempo"
+            );
+        }
+        assert!(!cfg.games.iter().any(|g| g.eq_ignore_ascii_case("leagueclient.exe")));
+        assert!(!cfg.games.iter().any(|g| g.eq_ignore_ascii_case("valorant.exe")));
+    }
 }

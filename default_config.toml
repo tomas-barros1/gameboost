@@ -14,13 +14,16 @@ background_priority   = "idle"   # "idle" (como o original) ou "below_normal"
 boost_game            = false    # sobe o jogo para "above normal"
 
 games = [
-    # --- jogos mais comuns (detectados pelo nome do .exe) ---
-    "leagueclient.exe", "valorant.exe", "fortniteclient-win64-shipping.exe",
+    # nomes em minúsculas, exe do jogo e não do launcher; confira no Gerenciador de Tarefas
+    "csgo.exe", "cs2.exe", "diablo iii64.exe", "diablo iv.exe", "dota2.exe",
+    "fortniteclient-win64-shipping.exe", "hl2.exe", "hearthstone.exe",
+    "heroesofthestorm_x64.exe", "league of legends.exe", "left4dead2.exe",
+    "overwatch.exe", "tslgame.exe", "quakechampions.exe", "rocketleague.exe",
+    "sc2_x64.exe", "valorant-win64-shipping.exe",
     "eldenring.exe", "cyberpunk2077.exe", "gta5.exe", "fifa23.exe", "fifa24.exe",
-    "apex.exe", "warzone.exe", "overwatch.exe", "pubg.exe", "cs2.exe", "dota2.exe",
-    "rocketleague.exe", "minecraft.exe", "robloxplayerbeta.exe", "amongus.exe",
-    "forza horizon 5.exe", "haloinfinite.exe", "battlefield2042.exe", "thefinals.exe",
-    "diablo iv.exe", "call of duty modern warfare.exe",
+    "robloxplayerbeta.exe", "haloinfinite.exe", "among us.exe",
+    "r5apex.exe", "r5apex_dx12.exe", "cod.exe", "bf2042.exe", "discovery.exe",
+    "forzahorizon5.exe",
 ]
 
 background = [
