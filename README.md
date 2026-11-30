@@ -51,6 +51,33 @@ Na primeira execução, o arquivo é criado em `%APPDATA%\gameboost\config.toml`
 - **Log:** `%LOCALAPPDATA%\gameboost\gameboost.log` (rotacionado para `gameboost.log.1` ao ultrapassar 512 KB)
 - **Estado de recuperação:** `%LOCALAPPDATA%\gameboost\state.txt` e `wifi.flag`
 
+## Download e verificação (SHA256)
+
+Cada release (aba *Releases* do GitHub) é compilada pelo GitHub Actions e traz:
+
+- `gameboost.exe`
+- `gameboost-vX.Y.Z-x86_64-windows.zip` (exe + README + `default_config.toml`)
+- `SHA256SUMS.txt` com o hash dos dois arquivos acima
+
+Para conferir no PowerShell:
+
+```powershell
+(Get-FileHash .\gameboost.exe -Algorithm SHA256).Hash.ToLower()
+# compare com a linha de gameboost.exe em SHA256SUMS.txt
+```
+
+Ou, com `sha256sum` (Linux/WSL/Git Bash): `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+
+O hash também aparece no resumo da execução do workflow *Release*.
+
+### Publicar uma release
+
+1. Ajuste `version` em `Cargo.toml` (a tag precisa ser igual) e faça commit.
+2. `git tag v0.3.1 && git push origin master --tags`
+3. O workflow `.github/workflows/release.yml` roda os testes, compila com `--locked`, gera o zip e o `SHA256SUMS.txt` e cria a release.
+
+O workflow `ci.yml` roda clippy (`-D warnings`), testes e build em todo push e pull request.
+
 ## Build e testes
 
 Requer toolchain Rust para Windows (`x86_64-pc-windows-msvc` ou `-gnu`):

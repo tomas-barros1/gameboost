@@ -33,8 +33,18 @@ jobs:
       - name: Build release
         run: cargo build --release --locked
 
-      - name: Guardar o .exe como artefato
+      - name: Gerar SHA256 do executável
+        shell: pwsh
+        working-directory: target/release
+        run: |
+          $hash = (Get-FileHash -LiteralPath gameboost.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'SHA256SUMS.txt'), "$hash  gameboost.exe`n")
+
+      - name: Guardar o .exe e o SHA256 como artefato
         uses: actions/upload-artifact@v4
         with:
           name: gameboost-windows-x64
-          path: target/release/gameboost.exe
+          if-no-files-found: error
+          path: |
+            target/release/gameboost.exe
+            target/release/SHA256SUMS.txt
