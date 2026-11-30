@@ -14,6 +14,11 @@ use std::time::{Duration, Instant};
 
 use config::Config;
 use windows::core::GUID;
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
+use windows::Win32::Storage::FileSystem::WriteFile;
+use windows::Win32::System::Console::{
+    AttachConsole, GetStdHandle, WriteConsoleW, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE,
+};
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -49,16 +54,7 @@ fn is_portuguese() -> bool {
     if let Some(locale) = locale {
         return locale.to_ascii_lowercase().starts_with("pt");
     }
-    #[cfg(windows)]
-    {
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn GetUserDefaultUILanguage() -> u16;
-        }
-        (unsafe { GetUserDefaultUILanguage() & 0x03ff } == 0x16)
-    }
-    #[cfg(not(windows))]
-    false
+    (unsafe { GetUserDefaultUILanguage() } & 0x03ff) == 0x16
 }
 
 fn help_text() -> &'static str {
@@ -137,57 +133,19 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> CliAction {
     }
 }
 
-#[cfg(windows)]
 fn print_cli(text: &str) {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn AttachConsole(process_id: u32) -> i32;
-        fn GetStdHandle(std_handle: u32) -> *mut core::ffi::c_void;
-        fn WriteFile(
-            file: *mut core::ffi::c_void,
-            buffer: *const u8,
-            bytes_to_write: u32,
-            bytes_written: *mut u32,
-            overlapped: *mut core::ffi::c_void,
-        ) -> i32;
-        fn WriteConsoleW(
-            console: *mut core::ffi::c_void,
-            buffer: *const u16,
-            chars_to_write: u32,
-            chars_written: *mut u32,
-            reserved: *mut core::ffi::c_void,
-        ) -> i32;
-    }
-    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
-    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
-    unsafe {
-        AttachConsole(ATTACH_PARENT_PROCESS);
-    }
-    // O executável é GUI para não abrir console ao iniciar pelo Explorer.
-    // WriteConsoleW evita depender da página de código ativa do terminal.
-    let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
-    if !handle.is_null() && handle as isize != -1 {
-        let wide: Vec<u16> = text.encode_utf16().collect();
-        let mut written = 0;
-        let console_ok = unsafe {
-            WriteConsoleW(
-                handle,
-                wide.as_ptr(),
-                wide.len() as u32,
-                &mut written,
-                std::ptr::null_mut(),
-            )
-        };
-        if console_ok == 0 {
-            // Redirecionamentos (por exemplo, > help.txt) devem continuar UTF-8.
-            unsafe {
-                WriteFile(
-                    handle,
-                    text.as_ptr(),
-                    text.len().min(u32::MAX as usize) as u32,
-                    &mut written,
-                    std::ptr::null_mut(),
-                );
+    // O executável é GUI para não abrir console ao iniciar pelo Explorer:
+    // anexa ao console do terminal que o iniciou, se houver.
+    let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    if let Ok(handle) = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) } {
+        if !handle.is_invalid() {
+            // WriteConsoleW evita depender da página de código do terminal.
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            if unsafe { WriteConsoleW(handle, &wide, None, None) }.is_err() {
+                // Redirecionamentos (por exemplo, > help.txt) continuam em UTF-8.
+                let mut written = 0u32;
+                let _ =
+                    unsafe { WriteFile(handle, Some(text.as_bytes()), Some(&mut written), None) };
             }
         }
     }
