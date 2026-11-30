@@ -66,6 +66,8 @@ struct Throttled {
 struct Session {
     throttled: HashMap<u32, Throttled>, // pid -> estado aplicado
     boosted: HashMap<u32, (String, u32)>,
+    denied: HashSet<u32>,           // pids em que o ajuste falhou (não tenta de novo)
+    denied_logged: HashSet<String>, // nomes de app já avisados no log
     prev_scheme: Option<GUID>,
     _wifi: Option<sys::WifiSession>,
     last_seen: Instant,
@@ -91,6 +93,8 @@ impl Session {
         Session {
             throttled: HashMap::new(),
             boosted: HashMap::new(),
+            denied: HashSet::new(),
+            denied_logged: HashSet::new(),
             prev_scheme,
             _wifi: wifi,
             last_seen: Instant::now(),
@@ -99,6 +103,11 @@ impl Session {
 
     fn apply(&mut self, cfg: &Config, l: &Lists, procs: &[sys::Proc]) {
         let me = std::process::id();
+        // descarta estado de processos que já saíram (evita PID reaproveitado)
+        let alive: HashMap<u32, &str> = procs.iter().map(|p| (p.pid, p.name.as_str())).collect();
+        self.throttled.retain(|pid, t| alive.get(pid).is_some_and(|n| *n == t.name));
+        self.boosted.retain(|pid, (name, _)| alive.get(pid).is_some_and(|n| *n == name.as_str()));
+        self.denied.retain(|pid| alive.contains_key(pid));
         for p in procs {
             if p.pid <= 4 || p.pid == me {
                 continue;
@@ -109,7 +118,10 @@ impl Session {
                         self.boosted.insert(p.pid, (p.name.clone(), o));
                     }
                 }
-            } else if l.background.contains(&p.name) && !self.throttled.contains_key(&p.pid) {
+            } else if l.background.contains(&p.name)
+                && !self.throttled.contains_key(&p.pid)
+                && !self.denied.contains(&p.pid)
+            {
                 if let Some(o) = sys::throttle(p.pid, l.bg_class, cfg.eco_qos, cfg.low_memory_priority) {
                     self.throttled.insert(
                         p.pid,
@@ -120,6 +132,16 @@ impl Session {
                             low_mem: cfg.low_memory_priority,
                         },
                     );
+                } else {
+                    // não repete a tentativa a cada poll; avisa uma vez por app
+                    self.denied.insert(p.pid);
+                    if self.denied_logged.insert(p.name.clone()) {
+                        log(&format!(
+                            "não foi possível ajustar {} (pid {}): provável falta de permissão; \
+                             rode o GameBoost como administrador para afetá-lo",
+                            p.name, p.pid
+                        ));
+                    }
                 }
             }
         }
