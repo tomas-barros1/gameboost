@@ -1,95 +1,81 @@
-# GameBoost (Rust)
+# GameBoost
 
-Reescrita em Rust do **GameBoostHD**: um `.exe` único, leve, sem janela e sem instalador, que prioriza jogos no Windows automaticamente.
+**Give your game priority without closing your browser, launchers, or other apps.**
 
-**Novidades 0.3.0:** ícone na bandeja do sistema (tray) com pausar/retomar e encerramento limpo, validação de `config.toml` com avisos no log, testes unitários e ícone próprio embutido no `.exe`.
+GameBoost is a lightweight Windows tray app that detects when you start a game and lowers the scheduling priority of selected background apps. They can still use spare CPU time; they just have lower priority when your game needs it. No installer, no window to keep open.
 
-## O que faz
-- **Detecta jogos** pelo nome do executável (`.exe`) e inicia uma sessão ativa.
-- **Rebaixa apps em segundo plano** para prioridade `idle` (ou `below_normal`), ativa **EcoQoS** e reduz a **prioridade de memória** (`MEMORY_PRIORITY_VERY_LOW`).
-- **Opcionalmente prioriza o jogo** (`boost_game = true`) subindo para `above_normal`.
-- **Troca o plano de energia** para *High Performance* durante o jogo.
-- **Configura o Wi-Fi** em *media streaming mode* e desliga o *background scan* enquanto o jogo está aberto.
-- **Restaura tudo ao encerrar o jogo** (prioridade original, EcoQoS, memória, plano de energia e Wi-Fi), com tolerância (`exit_grace_secs`) para jogos que reiniciam o `.exe`.
-- **Recuperação após crash:** se o processo for encerrado à força no meio de um jogo, o plano de energia e o *background scan* do Wi-Fi são restaurados na próxima inicialização.
-- **Monitoramento contínuo:** processos abertos durante o jogo também são rebaixados, e o próprio `gameboost.exe` roda em `below_normal` + EcoQoS.
+[**Download GameBoost for Windows x64**](https://github.com/tomas-barros1/gameboost/releases/latest) · [Report an issue or request a game](https://github.com/tomas-barros1/gameboost/issues/new)
 
-## Uso e opções de linha de comando
+## Get started
 
-Basta executar `gameboost.exe` (roda em instância única com ícone na bandeja do sistema).
+1. Download and run `gameboost.exe` from the latest release. The ZIP contains the same executable plus the README and sample config.
+2. Launch a supported game. GameBoost waits briefly before making changes so a short-lived launcher process doesn't trigger game mode.
+3. Right-click the GameBoost tray icon to check its status, pause or resume monitoring, open the config or log, or quit. The current tray menu is in Portuguese: **Pausar** means Pause, **Retomar** means Resume, and **Sair** means Quit.
 
-Pelo menu do ícone na bandeja (clique direito ou duplo clique), é possível ver o status atual (*Ocioso*, *Em jogo* ou *Pausado*), **Pausar / Retomar**, **Abrir config.toml**, **Abrir log** e **Sair** restaurando todas as configurações.
+GameBoost undoes its session changes on a normal game exit, pause, or quit. You can run it as a regular user; Windows may prevent it from adjusting apps running as administrator.
 
-| Argumento | Efeito |
-|---|---|
-| `--install` | Adiciona o `gameboost.exe` à inicialização do Windows (`HKCU\...\Run`). |
-| `--uninstall` | Remove o programa da inicialização do Windows. |
-| `--no-adjust-power-profile` | Mantém o plano de energia atual (não muda para *High Performance*). |
+## What it changes
 
-## Configuração (`config.toml`)
+- **Background apps:** Lowers CPU scheduling priority for selected apps such as Chrome, Steam, and Battle.net. It also applies EcoQoS and lowers memory priority by default.
+- **Power:** Switches to the Windows **High Performance** plan if available. Turn this off if you prefer to keep your current power plan, especially on a laptop running on battery.
+- **Wi-Fi:** Requests media streaming mode and disables background scans on wireless adapters during play. This can help if Wi-Fi scans cause latency spikes; it doesn't affect Ethernet.
+- **Your game:** Leaves the game's own priority alone by default. Set `boost_game = true` to use `Above Normal` instead.
 
-Na primeira execução, o arquivo é criado em `%APPDATA%\gameboost\config.toml` e recarregado automaticamente sempre que for salvo (erros de sintaxe são registrados no log e o padrão é mantido).
+GameBoost doesn't cap background CPU usage or guarantee higher FPS. It's most useful when background apps and your game are competing for CPU time.
 
-| Chave | Padrão | Descrição |
-|---|---|---|
-| `poll_interval_ms` | `5000` | Intervalo de verificação quando ocioso (ms, mínimo `500`). |
-| `active_poll_interval_ms` | `3000` | Intervalo durante o jogo para detectar novos processos (ms). |
-| `exit_grace_secs` | `6` | Tempo de espera antes de restaurar após o jogo fechar. |
-| `min_game_secs` | `5` | Tempo que o jogo precisa ficar aberto antes de ativar o modo jogo (`0` = imediato). Evita ativar por stubs de launcher ou crashes na abertura. |
-| `high_performance_plan` | `true` | Ativa o plano *High Performance* durante o jogo. |
-| `wifi_media_mode` | `true` | Ativa *media streaming mode* e desliga *background scan* no Wi-Fi. |
-| `eco_qos` | `true` | Marca apps de fundo com EcoQoS. |
-| `low_memory_priority` | `true` | Define prioridade de memória baixa para apps de fundo. |
-| `background_priority` | `"idle"` | `"idle"` ou `"below_normal"`. |
-| `boost_game` | `false` | Sobe a prioridade do jogo para `"above_normal"`. |
-| `games` / `background` | *(embutidos)* | Substituem as listas padrão se definidos no `config.toml`. |
-| `extra_games` / `extra_background` | `[]` | Adicionam executáveis às listas padrão sem apagá-las. |
+## Supported games
 
-## Arquivos locais
+Built-in detection includes CS2, VALORANT, Fortnite, Overwatch, League of Legends, Dota 2, Diablo IV, PUBG, Rocket League, Elden Ring, Cyberpunk 2077, and more. See the [full executable list](default_config.toml).
 
-- **Configuração:** `%APPDATA%\gameboost\config.toml`
-- **Log:** `%LOCALAPPDATA%\gameboost\gameboost.log` (rotacionado para `gameboost.log.1` ao ultrapassar 512 KB)
-- **Estado de recuperação:** `%LOCALAPPDATA%\gameboost\state.txt` e `wifi.flag`
+Don't see your game? Find its `.exe` in **Task Manager → Details**, then choose **Abrir config.toml** in the tray menu and edit the existing `extra_games` line:
 
-## Download e verificação (SHA256)
-
-Cada release (aba *Releases* do GitHub) é compilada pelo GitHub Actions e traz:
-
-- `gameboost.exe`
-- `gameboost-vX.Y.Z-x86_64-windows.zip` (exe + README + `default_config.toml`)
-- `SHA256SUMS.txt` com o hash dos dois arquivos acima
-
-Para conferir no PowerShell:
-
-```powershell
-(Get-FileHash .\gameboost.exe -Algorithm SHA256).Hash.ToLower()
-# compare com a linha de gameboost.exe em SHA256SUMS.txt
+```toml
+extra_games = ["mygame.exe"]
 ```
 
-Ou, com `sha256sum` (Linux/WSL/Git Bash): `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+Use the game's executable, not its launcher. Changes are picked up automatically. To add a background app, use `extra_background` the same way.
 
-O hash também aparece no resumo da execução do workflow *Release*.
+## Settings and startup
 
-### Publicar uma release
+The editable config is `%APPDATA%\gameboost\config.toml`. See [`default_config.toml`](default_config.toml) for all defaults. A few useful settings:
 
-1. Ajuste `version` em `Cargo.toml` (a tag precisa ser igual) e faça commit.
-2. `git tag v0.3.1 && git push origin master --tags`
-3. O workflow `.github/workflows/release.yml` roda os testes, compila com `--locked`, gera o zip e o `SHA256SUMS.txt` e cria a release.
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `high_performance_plan` | `true` | Switch to High Performance during gameplay. |
+| `wifi_media_mode` | `true` | Enable Wi-Fi media streaming mode and disable background scans during gameplay. |
+| `eco_qos` / `low_memory_priority` | `true` | Apply EcoQoS and lower memory priority for selected background apps. |
+| `background_priority` | `"idle"` | Use `"below_normal"` for a less aggressive priority change. |
+| `boost_game` | `false` | Raise the game's priority to `Above Normal`. |
+| `min_game_secs` / `exit_grace_secs` | `5` / `6` | Wait before applying changes or undoing them, to avoid reacting to brief launches or restarts. |
+| `games` / `background` | Built-in lists | Replace the default executable lists. Use `extra_games` / `extra_background` to extend them instead. |
 
-O workflow `ci.yml` roda clippy (`-D warnings`), testes e build em todo push e pull request.
+To start GameBoost when you sign in, keep the executable in a permanent folder and run `.\gameboost.exe --install` from that folder in PowerShell. Use `.\gameboost.exe --uninstall` to remove the startup entry. To leave your current power plan alone for one run, launch with `--no-adjust-power-profile`.
 
-## Build e testes
+For troubleshooting, choose **Abrir log** in the tray menu or open `%LOCALAPPDATA%\gameboost\gameboost.log`. If GameBoost is force-closed during a game, it attempts to restore the power plan and re-enable Wi-Fi background scans on its next launch. Process priority changes aren't recovered after a forced exit.
 
-Requer toolchain Rust para Windows (`x86_64-pc-windows-msvc` ou `-gnu`):
+## Inspired by GameBoostHD
+
+GameBoost is a Rust reimplementation of [r1ch's GameBoostHD](https://r1ch.net/projects/gameboosthd). The original introduced the approach this project builds on: lower the priority of background apps when a game starts, switch the power plan, and reduce Wi-Fi scanning during play. This version adds tray controls, editable game and app lists, startup registration, and recovery for power and Wi-Fi settings after a forced exit.
+
+Two differences from GameBoostHD 1.43: GameBoost adjusts Wi-Fi at the adapter level but doesn't implement the original's `SetSocketMediaStreamingMode` call. Also, the original advertises both 32-bit and 64-bit Windows support; this project currently publishes only Windows x64 builds.
+
+## Verify a download
+
+GitHub Actions builds each release and publishes `SHA256SUMS.txt` with checksums for both the executable and the ZIP. In PowerShell, run the command below and compare the hash with the `gameboost.exe` entry in `SHA256SUMS.txt`:
 
 ```powershell
-cargo test
-cargo build --release
+Get-FileHash .\gameboost.exe -Algorithm SHA256
 ```
 
-Binário gerado em `target\release\gameboost.exe`.
+In Git Bash or WSL, put the downloaded files in the same folder and run `sha256sum -c SHA256SUMS.txt --ignore-missing`.
 
-## Notas
-- Processos elevados (rodando como administrador) só são alterados se o GameBoost também rodar como administrador.
-- A lista padrão de **apps de fundo** foi extraída do binário original do GameBoostHD; a de **jogos** é aproximada (o original possui 21 entradas na tabela em `0x4027b0`).
-- O original também chama `SetSocketMediaStreamingMode`, que esta versão ainda não implementa.
+## Build from source
+
+On Windows with the Rust stable MSVC toolchain:
+
+```powershell
+cargo test --locked
+cargo build --release --locked
+```
+
+The executable is written to `target\release\gameboost.exe`.
