@@ -8,6 +8,7 @@ pub struct Config {
     pub poll_interval_ms: u64,
     pub active_poll_interval_ms: u64,
     pub exit_grace_secs: u64,
+    pub min_game_secs: u64,
     pub high_performance_plan: bool,
     pub wifi_media_mode: bool,
     pub eco_qos: bool,
@@ -128,5 +129,16 @@ mod tests {
         }
         assert!(!cfg.games.iter().any(|g| g.eq_ignore_ascii_case("leagueclient.exe")));
         assert!(!cfg.games.iter().any(|g| g.eq_ignore_ascii_case("valorant.exe")));
+    }
+
+    #[test]
+    fn min_game_secs_default_and_override() {
+        let (cfg, warn) = parse_merged(None);
+        assert!(warn.is_none());
+        assert_eq!(cfg.min_game_secs, 5);
+
+        let (cfg, warn) = parse_merged(Some("min_game_secs = 0"));
+        assert!(warn.is_none());
+        assert_eq!(cfg.min_game_secs, 0);
     }
 }

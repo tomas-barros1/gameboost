@@ -5,6 +5,7 @@
 poll_interval_ms        = 5000   # checagem de jogos quando ocioso (o original usa 15000)
 active_poll_interval_ms = 3000   # checagem durante o jogo (pega processos novos)
 exit_grace_secs         = 6      # espera antes de restaurar (jogos que reiniciam o .exe)
+min_game_secs           = 5      # o jogo precisa ficar aberto por este tempo antes de ativar (evita stubs/crashes; 0 = imediato)
 
 high_performance_plan = true     # troca o plano de energia e restaura depois
 wifi_media_mode       = true     # Wi-Fi em media streaming mode (evita scan em segundo plano)

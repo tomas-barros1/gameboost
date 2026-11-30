@@ -35,6 +35,7 @@ Na primeira execução, o arquivo é criado em `%APPDATA%\gameboost\config.toml`
 | `poll_interval_ms` | `5000` | Intervalo de verificação quando ocioso (ms, mínimo `500`). |
 | `active_poll_interval_ms` | `3000` | Intervalo durante o jogo para detectar novos processos (ms). |
 | `exit_grace_secs` | `6` | Tempo de espera antes de restaurar após o jogo fechar. |
+| `min_game_secs` | `5` | Tempo que o jogo precisa ficar aberto antes de ativar o modo jogo (`0` = imediato). Evita ativar por stubs de launcher ou crashes na abertura. |
 | `high_performance_plan` | `true` | Ativa o plano *High Performance* durante o jogo. |
 | `wifi_media_mode` | `true` | Ativa *media streaming mode* e desliga *background scan* no Wi-Fi. |
 | `eco_qos` | `true` | Marca apps de fundo com EcoQoS. |

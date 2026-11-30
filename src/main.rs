@@ -230,6 +230,7 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
     let mut cfg_time = config::mtime();
     let mut session: Option<Session> = None;
     let mut was_paused = false;
+    let mut pending: Option<(String, Instant)> = None; // jogo visto, ainda dentro de min_game_secs
     log("iniciado");
 
     while !tray.should_quit() {
@@ -242,6 +243,7 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
 
         let paused = tray.is_paused();
         if paused {
+            pending = None;
             if !was_paused {
                 if let Some(s) = session.take() {
                     let procs = sys::snapshot();
@@ -261,8 +263,28 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
         let procs = sys::snapshot();
         let active_game = procs.iter().find(|p| lists.games.contains(&p.name)).map(|p| p.name.as_str());
 
+        if active_game.is_none() {
+            pending = None;
+        }
+
         if let Some(game) = active_game {
             if session.is_none() {
+                // só ativa depois de min_game_secs (evita stubs e crashes na abertura)
+                let first_seen = match pending.as_ref() {
+                    Some((name, t)) if name == game => Some(*t),
+                    _ => None,
+                };
+                let first_seen = first_seen.unwrap_or_else(|| {
+                    let now = Instant::now();
+                    pending = Some((game.to_string(), now));
+                    now
+                });
+                if first_seen.elapsed() < Duration::from_secs(cfg.min_game_secs) {
+                    tray.set_status(format!("GameBoost — Aguardando: {game}"));
+                    tray.wait(Duration::from_millis(1000), paused);
+                    continue;
+                }
+                pending = None;
                 session = Some(Session::start(&cfg));
             }
             if let Some(s) = session.as_mut() {
