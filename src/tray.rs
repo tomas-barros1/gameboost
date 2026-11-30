@@ -13,12 +13,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW,
-    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
-    TrackPopupMenu, TranslateMessage, HICON, IDI_APPLICATION, LR_DEFAULTCOLOR, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, MSG, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_ENDSESSION,
-    WM_LBUTTONDBLCLK, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_USER, WNDCLASSW,
+    DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, PostMessageW,
+    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu,
+    TranslateMessage, HICON, IDI_APPLICATION, LR_DEFAULTCOLOR, MF_GRAYED, MF_SEPARATOR, MF_STRING,
+    MSG, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_NULL,
+    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_USER, WNDCLASSW,
 };
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/gameboost.png");
@@ -125,7 +125,12 @@ pub fn init(on_open_config: fn(), on_open_log: fn()) -> &'static TrayState {
 }
 
 pub fn open_path(path: &Path) {
-    let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
     unsafe {
         ShellExecuteW(
             HWND::default(),
@@ -157,7 +162,10 @@ unsafe fn load_app_icon() -> (HICON, bool) {
 }
 
 unsafe fn notify_icon(hwnd: HWND, msg: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE, tip: &str) {
-    let raw_icon = SHARED.get().map(|s| s.hicon.load(Ordering::Acquire)).unwrap_or(0);
+    let raw_icon = SHARED
+        .get()
+        .map(|s| s.hicon.load(Ordering::Acquire))
+        .unwrap_or(0);
     let icon = if raw_icon != 0 {
         HICON(raw_icon as *mut _)
     } else {
@@ -185,7 +193,11 @@ unsafe fn show_menu(hwnd: HWND) {
     let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(status_w.as_ptr()));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
 
-    let pause_label = if st.is_paused() { w!("Retomar") } else { w!("Pausar") };
+    let pause_label = if st.is_paused() {
+        w!("Retomar")
+    } else {
+        w!("Pausar")
+    };
     let _ = AppendMenuW(menu, MF_STRING, ID_TOGGLE_PAUSE, pause_label);
     let _ = AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, w!("Abrir config.toml"));
     let _ = AppendMenuW(menu, MF_STRING, ID_OPEN_LOG, w!("Abrir log"));
@@ -208,7 +220,12 @@ unsafe fn show_menu(hwnd: HWND) {
     let _ = DestroyMenu(menu);
 }
 
-unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     let tb = TASKBAR_CREATED.load(Ordering::Relaxed);
     if tb != 0 && msg == tb {
         if let Some(st) = SHARED.get() {
@@ -279,7 +296,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 /// Executa o loop de mensagens da bandeja na thread principal até o usuário sair.
 pub fn run(state: &'static TrayState) {
     unsafe {
-        TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
+        TASKBAR_CREATED.store(
+            RegisterWindowMessageW(w!("TaskbarCreated")),
+            Ordering::Relaxed,
+        );
 
         let cls_name = w!("GameBoostTrayClass");
         let wc = WNDCLASSW {
@@ -310,7 +330,11 @@ pub fn run(state: &'static TrayState) {
         let (icon, custom_icon) = load_app_icon();
         state.hicon.store(icon.0 as isize, Ordering::Release);
         state.hwnd.store(hwnd.0 as isize, Ordering::Release);
-        let tip = state.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let tip = state
+            .status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         notify_icon(hwnd, NIM_ADD, &tip);
 
         let mut msg = MSG::default();

@@ -36,7 +36,11 @@ pub fn snapshot() -> Vec<Proc> {
         };
         if Process32FirstW(snap, &mut e).is_ok() {
             loop {
-                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                let len = e
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(e.szExeFile.len());
                 out.push(Proc {
                     pid: e.th32ProcessID,
                     name: String::from_utf16_lossy(&e.szExeFile[..len]).to_lowercase(),
@@ -59,12 +63,21 @@ struct MemPrio {
 }
 
 unsafe fn open(pid: u32) -> Option<HANDLE> {
-    OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()
+    OpenProcess(
+        PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+        false,
+        pid,
+    )
+    .ok()
 }
 
 unsafe fn set_eco(h: HANDLE, on: bool) {
     // ControlMask = 0 devolve o controle ao sistema (estado "automático")
-    let mask = if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 };
+    let mask = if on {
+        PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+    } else {
+        0
+    };
     let s = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: mask,
@@ -79,7 +92,9 @@ unsafe fn set_eco(h: HANDLE, on: bool) {
 }
 
 unsafe fn set_mem(h: HANDLE, level: u32) {
-    let m = MemPrio { memory_priority: level };
+    let m = MemPrio {
+        memory_priority: level,
+    };
     let _ = SetProcessInformation(
         h,
         ProcessMemoryPriority,

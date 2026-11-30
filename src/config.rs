@@ -26,7 +26,9 @@ pub struct Config {
 }
 
 pub fn data_dir(var: &str) -> PathBuf {
-    let base = std::env::var_os(var).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let base = std::env::var_os(var)
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let d = base.join("gameboost");
     let _ = fs::create_dir_all(&d);
     d
@@ -58,10 +60,14 @@ pub fn parse_merged(user_toml: Option<&str>) -> (Config, Option<String>) {
     }
     match base.try_into() {
         Ok(cfg) => (cfg, warn),
-        Err(e) => (
-            toml::from_str(DEFAULT).expect("default_config.toml inválido"),
-            Some(warn.unwrap_or_else(|| format!("config.toml com campo inválido ({e}); usando padrão"))),
-        ),
+        Err(e) => {
+            (
+                toml::from_str(DEFAULT).expect("default_config.toml inválido"),
+                Some(warn.unwrap_or_else(|| {
+                    format!("config.toml com campo inválido ({e}); usando padrão")
+                })),
+            )
+        }
     }
 }
 
@@ -84,8 +90,14 @@ mod tests {
     fn default_config_is_valid_and_has_no_steam_in_games() {
         let (cfg, warn) = parse_merged(None);
         assert!(warn.is_none());
-        assert!(!cfg.games.iter().any(|g| g.eq_ignore_ascii_case("steam.exe")));
-        assert!(cfg.background.iter().any(|b| b.eq_ignore_ascii_case("steam.exe")));
+        assert!(!cfg
+            .games
+            .iter()
+            .any(|g| g.eq_ignore_ascii_case("steam.exe")));
+        assert!(cfg
+            .background
+            .iter()
+            .any(|b| b.eq_ignore_ascii_case("steam.exe")));
         assert!(cfg.extra_background.is_empty());
     }
 
@@ -121,14 +133,24 @@ mod tests {
     fn games_and_background_do_not_overlap_and_exclude_launchers() {
         let (cfg, _) = parse_merged(None);
         for g in &cfg.games {
-            assert_eq!(g, &g.to_lowercase(), "game exe deve estar em minúsculas: {g}");
+            assert_eq!(
+                g,
+                &g.to_lowercase(),
+                "game exe deve estar em minúsculas: {g}"
+            );
             assert!(
                 !cfg.background.iter().any(|b| b.eq_ignore_ascii_case(g)),
                 "{g} está em games e background ao mesmo tempo"
             );
         }
-        assert!(!cfg.games.iter().any(|g| g.eq_ignore_ascii_case("leagueclient.exe")));
-        assert!(!cfg.games.iter().any(|g| g.eq_ignore_ascii_case("valorant.exe")));
+        assert!(!cfg
+            .games
+            .iter()
+            .any(|g| g.eq_ignore_ascii_case("leagueclient.exe")));
+        assert!(!cfg
+            .games
+            .iter()
+            .any(|g| g.eq_ignore_ascii_case("valorant.exe")));
     }
 
     #[test]
