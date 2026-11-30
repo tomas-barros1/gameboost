@@ -55,7 +55,7 @@ fn is_portuguese() -> bool {
         extern "system" {
             fn GetUserDefaultUILanguage() -> u16;
         }
-        return unsafe { GetUserDefaultUILanguage() & 0x03ff } == 0x16;
+        (unsafe { GetUserDefaultUILanguage() & 0x03ff } == 0x16)
     }
     #[cfg(not(windows))]
     false
@@ -550,7 +550,6 @@ fn main() {
     match parse_args(std::env::args().skip(1)) {
         CliAction::Help => {
             print_cli(help_text());
-            return;
         }
         CliAction::Invalid(error) => {
             let portuguese = is_portuguese();
@@ -562,8 +561,8 @@ fn main() {
             print_cli(&text);
             std::process::exit(2);
         }
-        CliAction::Install => return autostart(true),
-        CliAction::Uninstall => return autostart(false),
+        CliAction::Install => autostart(true),
+        CliAction::Uninstall => autostart(false),
         CliAction::Run { no_power } => {
             if sys::already_running() {
                 return;
