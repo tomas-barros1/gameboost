@@ -264,6 +264,7 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
         s.stop(&procs);
     }
     log("encerrado");
+    tray.mark_worker_done();
 }
 
 fn main() {

@@ -40,6 +40,7 @@ pub struct TrayState {
     status: Mutex<String>,
     paused: AtomicBool,
     quit: AtomicBool,
+    worker_done: AtomicBool,
     wake_lock: Mutex<()>,
     wake: Condvar,
     on_open_config: fn(),
@@ -80,6 +81,23 @@ impl TrayState {
         }
     }
 
+    /// Chamado pelo worker quando terminou de restaurar tudo e vai encerrar.
+    pub fn mark_worker_done(&self) {
+        self.worker_done.store(true, Ordering::Release);
+    }
+
+    /// Bloqueia até o worker terminar ou o timeout vencer. Retorna `true` se terminou a tempo.
+    pub fn wait_worker_done(&self, timeout: Duration) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
+        while !self.worker_done.load(Ordering::Acquire) {
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
     fn signal_wake(&self) {
         let _g = self.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
         self.wake.notify_all();
@@ -98,6 +116,7 @@ pub fn init(on_open_config: fn(), on_open_log: fn()) -> &'static TrayState {
         status: Mutex::new("GameBoost — Ocioso".into()),
         paused: AtomicBool::new(false),
         quit: AtomicBool::new(false),
+        worker_done: AtomicBool::new(false),
         wake_lock: Mutex::new(()),
         wake: Condvar::new(),
         on_open_config,
@@ -238,6 +257,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             if wparam.0 != 0 {
                 if let Some(st) = SHARED.get() {
                     st.request_quit();
+                    // logoff/desligamento: o Windows pode matar o processo logo após este retorno,
+                    // então espera o worker restaurar plano de energia, prioridades e Wi-Fi.
+                    let _ = st.wait_worker_done(Duration::from_secs(3));
                 }
                 PostQuitMessage(0);
             }
@@ -321,6 +343,7 @@ mod tests {
             status: Mutex::new(String::new()),
             paused: AtomicBool::new(false),
             quit: AtomicBool::new(false),
+            worker_done: AtomicBool::new(false),
             wake_lock: Mutex::new(()),
             wake: Condvar::new(),
             on_open_config: dummy,
@@ -339,6 +362,19 @@ mod tests {
         st.request_quit();
         let t1 = Instant::now();
         st.wait(Duration::from_secs(5), true);
+        assert!(t1.elapsed() < Duration::from_millis(200));
+    }
+
+    #[test]
+    fn wait_worker_done_times_out_then_succeeds_when_marked() {
+        let st = new_test_state();
+        let t0 = Instant::now();
+        assert!(!st.wait_worker_done(Duration::from_millis(100)));
+        assert!(t0.elapsed() >= Duration::from_millis(100));
+
+        st.mark_worker_done();
+        let t1 = Instant::now();
+        assert!(st.wait_worker_done(Duration::from_secs(5)));
         assert!(t1.elapsed() < Duration::from_millis(200));
     }
 }
