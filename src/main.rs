@@ -17,6 +17,183 @@ use windows::core::GUID;
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
+const HELP_PT: &str = "GameBoost — monitor de jogos para Windows\n\
+\n\
+Uso: gameboost.exe [opção]\n\
+\n\
+Opções:\n\
+  -h, --help, help               Mostra esta ajuda\n\
+      --install                  Inicia com o Windows\n\
+      --uninstall                Remove a inicialização com o Windows\n\
+      --no-adjust-power-profile Não altera o plano de energia nesta execução\n";
+const HELP_EN: &str = "GameBoost — Windows game monitor\n\
+\n\
+Usage: gameboost.exe [option]\n\
+\n\
+Options:\n\
+  -h, --help, help               Shows this help\n\
+      --install                  Start with Windows\n\
+      --uninstall                Remove startup with Windows\n\
+      --no-adjust-power-profile Do not change the power plan for this run\n";
+
+fn is_portuguese() -> bool {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| {
+            !value.is_empty()
+                && !value.eq_ignore_ascii_case("C")
+                && !value.eq_ignore_ascii_case("POSIX")
+                && !value.to_ascii_lowercase().starts_with("c.")
+        });
+    if let Some(locale) = locale {
+        return locale.to_ascii_lowercase().starts_with("pt");
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetUserDefaultUILanguage() -> u16;
+        }
+        return unsafe { GetUserDefaultUILanguage() & 0x03ff } == 0x16;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+fn help_text() -> &'static str {
+    if is_portuguese() {
+        HELP_PT
+    } else {
+        HELP_EN
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CliAction {
+    Run { no_power: bool },
+    Install,
+    Uninstall,
+    Help,
+    Invalid(CliError),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CliError {
+    Unknown(String),
+    ConflictingActions,
+    PowerOptionMisuse,
+}
+
+impl CliError {
+    fn message(&self, portuguese: bool) -> String {
+        match (self, portuguese) {
+            (Self::Unknown(arg), true) => format!("argumento desconhecido: {arg}"),
+            (Self::Unknown(arg), false) => format!("unknown argument: {arg}"),
+            (Self::ConflictingActions, true) => {
+                "--install e --uninstall não podem ser usados juntos".into()
+            }
+            (Self::ConflictingActions, false) => {
+                "--install and --uninstall cannot be used together".into()
+            }
+            (Self::PowerOptionMisuse, true) => {
+                "--no-adjust-power-profile só pode ser usado ao iniciar o monitor".into()
+            }
+            (Self::PowerOptionMisuse, false) => {
+                "--no-adjust-power-profile can only be used when starting the monitor".into()
+            }
+        }
+    }
+}
+
+fn parse_args(args: impl IntoIterator<Item = String>) -> CliAction {
+    let mut action = None;
+    let mut no_power = false;
+    let mut error: Option<CliError> = None;
+
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" | "help" => return CliAction::Help,
+            "--install" if action.is_none() => action = Some(CliAction::Install),
+            "--uninstall" if action.is_none() => action = Some(CliAction::Uninstall),
+            "--no-adjust-power-profile" if action.is_none() => no_power = true,
+            "--install" | "--uninstall" => {
+                error = Some(CliError::ConflictingActions);
+            }
+            "--no-adjust-power-profile" => {
+                error = Some(CliError::PowerOptionMisuse);
+            }
+            _ => error = Some(CliError::Unknown(arg)),
+        }
+    }
+
+    if let Some(error) = error {
+        CliAction::Invalid(error)
+    } else {
+        match action {
+            Some(CliAction::Install) => CliAction::Install,
+            Some(CliAction::Uninstall) => CliAction::Uninstall,
+            _ => CliAction::Run { no_power },
+        }
+    }
+}
+
+#[cfg(windows)]
+fn print_cli(text: &str) {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(process_id: u32) -> i32;
+        fn GetStdHandle(std_handle: u32) -> *mut core::ffi::c_void;
+        fn WriteFile(
+            file: *mut core::ffi::c_void,
+            buffer: *const u8,
+            bytes_to_write: u32,
+            bytes_written: *mut u32,
+            overlapped: *mut core::ffi::c_void,
+        ) -> i32;
+        fn WriteConsoleW(
+            console: *mut core::ffi::c_void,
+            buffer: *const u16,
+            chars_to_write: u32,
+            chars_written: *mut u32,
+            reserved: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+    // O executável é GUI para não abrir console ao iniciar pelo Explorer.
+    // WriteConsoleW evita depender da página de código ativa do terminal.
+    let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    if !handle.is_null() && handle as isize != -1 {
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let mut written = 0;
+        let console_ok = unsafe {
+            WriteConsoleW(
+                handle,
+                wide.as_ptr(),
+                wide.len() as u32,
+                &mut written,
+                std::ptr::null_mut(),
+            )
+        };
+        if console_ok == 0 {
+            // Redirecionamentos (por exemplo, > help.txt) devem continuar UTF-8.
+            unsafe {
+                WriteFile(
+                    handle,
+                    text.as_ptr(),
+                    text.len().min(u32::MAX as usize) as u32,
+                    &mut written,
+                    std::ptr::null_mut(),
+                );
+            }
+        }
+    }
+}
+
 fn state_file() -> PathBuf {
     config::data_dir("LOCALAPPDATA").join("state.txt")
 }
@@ -31,8 +208,14 @@ fn log_path() -> PathBuf {
 
 fn log(msg: &str) {
     let path = log_path();
-    if fs::metadata(&path).map(|m| m.len() > 512 * 1024).unwrap_or(false) {
-        let _ = fs::rename(&path, config::data_dir("LOCALAPPDATA").join("gameboost.log.1"));
+    if fs::metadata(&path)
+        .map(|m| m.len() > 512 * 1024)
+        .unwrap_or(false)
+    {
+        let _ = fs::rename(
+            &path,
+            config::data_dir("LOCALAPPDATA").join("gameboost.log.1"),
+        );
     }
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "[{}] {}", sys::timestamp(), msg);
@@ -49,9 +232,19 @@ impl Lists {
     fn new(c: &Config) -> Self {
         let lower = |v: &Vec<String>| v.iter().map(|s| s.to_lowercase()).collect::<Vec<_>>();
         Lists {
-            games: lower(&c.games).into_iter().chain(lower(&c.extra_games)).collect(),
-            background: lower(&c.background).into_iter().chain(lower(&c.extra_background)).collect(),
-            bg_class: if c.background_priority.eq_ignore_ascii_case("idle") { sys::IDLE } else { sys::BELOW_NORMAL },
+            games: lower(&c.games)
+                .into_iter()
+                .chain(lower(&c.extra_games))
+                .collect(),
+            background: lower(&c.background)
+                .into_iter()
+                .chain(lower(&c.extra_background))
+                .collect(),
+            bg_class: if c.background_priority.eq_ignore_ascii_case("idle") {
+                sys::IDLE
+            } else {
+                sys::BELOW_NORMAL
+            },
         }
     }
 }
@@ -66,7 +259,7 @@ struct Throttled {
 struct Session {
     throttled: HashMap<u32, Throttled>, // pid -> estado aplicado
     boosted: HashMap<u32, (String, u32)>,
-    denied: HashSet<u32>,           // pids em que o ajuste falhou (não tenta de novo)
+    denied: HashSet<u32>, // pids em que o ajuste falhou (não tenta de novo)
     denied_logged: HashSet<String>, // nomes de app já avisados no log
     prev_scheme: Option<GUID>,
     _wifi: Option<sys::WifiSession>,
@@ -85,11 +278,19 @@ impl Session {
                 }
             }
         }
-        let wifi = if cfg.wifi_media_mode { sys::WifiSession::start() } else { None };
+        let wifi = if cfg.wifi_media_mode {
+            sys::WifiSession::start()
+        } else {
+            None
+        };
         if wifi.is_some() {
             let _ = fs::write(wifi_flag(), "1"); // background scan desligado: marca p/ recuperar se crashar
         }
-        log(&format!("jogo detectado (plano={}, wifi={})", prev_scheme.is_some(), wifi.is_some()));
+        log(&format!(
+            "jogo detectado (plano={}, wifi={})",
+            prev_scheme.is_some(),
+            wifi.is_some()
+        ));
         Session {
             throttled: HashMap::new(),
             boosted: HashMap::new(),
@@ -105,8 +306,10 @@ impl Session {
         let me = std::process::id();
         // descarta estado de processos que já saíram (evita PID reaproveitado)
         let alive: HashMap<u32, &str> = procs.iter().map(|p| (p.pid, p.name.as_str())).collect();
-        self.throttled.retain(|pid, t| alive.get(pid).is_some_and(|n| *n == t.name));
-        self.boosted.retain(|pid, (name, _)| alive.get(pid).is_some_and(|n| *n == name.as_str()));
+        self.throttled
+            .retain(|pid, t| alive.get(pid).is_some_and(|n| *n == t.name));
+        self.boosted
+            .retain(|pid, (name, _)| alive.get(pid).is_some_and(|n| *n == name.as_str()));
         self.denied.retain(|pid| alive.contains_key(pid));
         for p in procs {
             if p.pid <= 4 || p.pid == me {
@@ -122,7 +325,9 @@ impl Session {
                 && !self.throttled.contains_key(&p.pid)
                 && !self.denied.contains(&p.pid)
             {
-                if let Some(o) = sys::throttle(p.pid, l.bg_class, cfg.eco_qos, cfg.low_memory_priority) {
+                if let Some(o) =
+                    sys::throttle(p.pid, l.bg_class, cfg.eco_qos, cfg.low_memory_priority)
+                {
                     self.throttled.insert(
                         p.pid,
                         Throttled {
@@ -189,15 +394,35 @@ fn recover_after_crash() {
 }
 
 fn autostart(on: bool) {
-    let exe = std::env::current_exe().map(|p| format!("\"{}\"", p.display())).unwrap_or_default();
+    let exe = std::env::current_exe()
+        .map(|p| format!("\"{}\"", p.display()))
+        .unwrap_or_default();
     let mut c = Command::new("reg");
     if on {
-        c.args(["add", RUN_KEY, "/v", "GameBoost", "/t", "REG_SZ", "/d", &exe, "/f"]);
+        c.args([
+            "add",
+            RUN_KEY,
+            "/v",
+            "GameBoost",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &exe,
+            "/f",
+        ]);
     } else {
         c.args(["delete", RUN_KEY, "/v", "GameBoost", "/f"]);
     }
-    let ok = c.creation_flags(0x0800_0000).status().map(|s| s.success()).unwrap_or(false); // CREATE_NO_WINDOW
-    log(&format!("autostart {} -> {}", if on { "on" } else { "off" }, if ok { "ok" } else { "falhou" }));
+    let ok = c
+        .creation_flags(0x0800_0000)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false); // CREATE_NO_WINDOW
+    log(&format!(
+        "autostart {} -> {}",
+        if on { "on" } else { "off" },
+        if ok { "ok" } else { "falhou" }
+    ));
 }
 
 fn open_config() {
@@ -261,7 +486,10 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
         }
 
         let procs = sys::snapshot();
-        let active_game = procs.iter().find(|p| lists.games.contains(&p.name)).map(|p| p.name.as_str());
+        let active_game = procs
+            .iter()
+            .find(|p| lists.games.contains(&p.name))
+            .map(|p| p.name.as_str());
 
         if active_game.is_none() {
             pending = None;
@@ -292,14 +520,21 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
                 s.apply(&cfg, &lists, &procs);
             }
             tray.set_status(format!("GameBoost — Em jogo: {game}"));
-        } else if session.as_ref().is_some_and(|s| s.last_seen.elapsed() > Duration::from_secs(cfg.exit_grace_secs)) {
+        } else if session
+            .as_ref()
+            .is_some_and(|s| s.last_seen.elapsed() > Duration::from_secs(cfg.exit_grace_secs))
+        {
             session.take().unwrap().stop(&procs);
             tray.set_status("GameBoost — Ocioso");
         } else if session.is_none() {
             tray.set_status("GameBoost — Ocioso");
         }
 
-        let ms = if session.is_some() { cfg.active_poll_interval_ms } else { cfg.poll_interval_ms };
+        let ms = if session.is_some() {
+            cfg.active_poll_interval_ms
+        } else {
+            cfg.poll_interval_ms
+        };
         tray.wait(Duration::from_millis(ms.max(500)), paused);
     }
 
@@ -312,24 +547,37 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
 }
 
 fn main() {
-    match std::env::args().nth(1).as_deref() {
-        Some("--install") => return autostart(true),
-        Some("--uninstall") => return autostart(false),
-        _ => {}
-    }
-    if sys::already_running() {
-        return;
-    }
-    sys::lower_self();
-    recover_after_crash(); // restaura o plano de energia se a execução anterior morreu no meio de um jogo
+    match parse_args(std::env::args().skip(1)) {
+        CliAction::Help => {
+            print_cli(help_text());
+            return;
+        }
+        CliAction::Invalid(error) => {
+            let portuguese = is_portuguese();
+            let text = if portuguese {
+                format!("Erro: {}\n\n{}", error.message(true), HELP_PT)
+            } else {
+                format!("Error: {}\n\n{}", error.message(false), HELP_EN)
+            };
+            print_cli(&text);
+            std::process::exit(2);
+        }
+        CliAction::Install => return autostart(true),
+        CliAction::Uninstall => return autostart(false),
+        CliAction::Run { no_power } => {
+            if sys::already_running() {
+                return;
+            }
+            sys::lower_self();
+            recover_after_crash(); // restaura o plano de energia se a execução anterior morreu no meio de um jogo
 
-    // igual ao original: --no-adjust-power-profile não mexe no plano de energia
-    let no_power = std::env::args().any(|a| a == "--no-adjust-power-profile");
-    let tray_state = tray::init(open_config, open_log);
-    let worker = std::thread::spawn(move || worker_loop(tray_state, no_power));
+            let tray_state = tray::init(open_config, open_log);
+            let worker = std::thread::spawn(move || worker_loop(tray_state, no_power));
 
-    tray::run(tray_state);
-    let _ = worker.join();
+            tray::run(tray_state);
+            let _ = worker.join();
+        }
+    }
 }
 
 #[cfg(test)]
