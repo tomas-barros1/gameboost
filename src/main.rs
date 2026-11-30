@@ -107,34 +107,33 @@ impl CliError {
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> CliAction {
-    let mut action = None;
-    let mut no_power = false;
-    let mut error: Option<CliError> = None;
+    let (mut install, mut uninstall, mut no_power) = (false, false, false);
+    let mut unknown: Option<String> = None;
 
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" | "help" => return CliAction::Help,
-            "--install" if action.is_none() => action = Some(CliAction::Install),
-            "--uninstall" if action.is_none() => action = Some(CliAction::Uninstall),
-            "--no-adjust-power-profile" if action.is_none() => no_power = true,
-            "--install" | "--uninstall" => {
-                error = Some(CliError::ConflictingActions);
+            "--install" => install = true,
+            "--uninstall" => uninstall = true,
+            "--no-adjust-power-profile" => no_power = true,
+            _ => {
+                unknown.get_or_insert(arg);
             }
-            "--no-adjust-power-profile" => {
-                error = Some(CliError::PowerOptionMisuse);
-            }
-            _ => error = Some(CliError::Unknown(arg)),
         }
     }
 
-    if let Some(error) = error {
-        CliAction::Invalid(error)
-    } else {
-        match action {
-            Some(CliAction::Install) => CliAction::Install,
-            Some(CliAction::Uninstall) => CliAction::Uninstall,
-            _ => CliAction::Run { no_power },
+    // o resultado não depende da ordem dos argumentos
+    if let Some(arg) = unknown {
+        return CliAction::Invalid(CliError::Unknown(arg));
+    }
+    match (install, uninstall) {
+        (true, true) => CliAction::Invalid(CliError::ConflictingActions),
+        (true, false) | (false, true) if no_power => {
+            CliAction::Invalid(CliError::PowerOptionMisuse)
         }
+        (true, false) => CliAction::Install,
+        (false, true) => CliAction::Uninstall,
+        (false, false) => CliAction::Run { no_power },
     }
 }
 
@@ -606,5 +605,74 @@ mod tests {
         cfg.background_priority = "IDLE".into();
         let lists = Lists::new(&cfg);
         assert_eq!(lists.bg_class, sys::IDLE);
+    }
+
+    fn parse(v: &[&str]) -> CliAction {
+        parse_args(v.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn cli_no_args_runs_monitor() {
+        assert_eq!(parse(&[]), CliAction::Run { no_power: false });
+        assert_eq!(
+            parse(&["--no-adjust-power-profile"]),
+            CliAction::Run { no_power: true }
+        );
+    }
+
+    #[test]
+    fn cli_install_and_uninstall() {
+        assert_eq!(parse(&["--install"]), CliAction::Install);
+        assert_eq!(parse(&["--uninstall"]), CliAction::Uninstall);
+        // repetir a mesma ação é inofensivo
+        assert_eq!(parse(&["--install", "--install"]), CliAction::Install);
+    }
+
+    #[test]
+    fn cli_help_variants_and_precedence() {
+        for a in ["-h", "--help", "help"] {
+            assert_eq!(parse(&[a]), CliAction::Help);
+        }
+        assert_eq!(parse(&["--foo", "--help"]), CliAction::Help);
+        assert_eq!(parse(&["--install", "--uninstall", "-h"]), CliAction::Help);
+    }
+
+    #[test]
+    fn cli_power_flag_with_action_is_rejected_in_any_order() {
+        let cases: [&[&str]; 4] = [
+            &["--install", "--no-adjust-power-profile"],
+            &["--no-adjust-power-profile", "--install"],
+            &["--uninstall", "--no-adjust-power-profile"],
+            &["--no-adjust-power-profile", "--uninstall"],
+        ];
+        for c in cases {
+            assert_eq!(
+                parse(c),
+                CliAction::Invalid(CliError::PowerOptionMisuse),
+                "{c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cli_conflicting_and_unknown_arguments() {
+        let conflict = CliAction::Invalid(CliError::ConflictingActions);
+        assert_eq!(parse(&["--install", "--uninstall"]), conflict);
+        assert_eq!(parse(&["--uninstall", "--install"]), conflict);
+
+        assert_eq!(
+            parse(&["--foo"]),
+            CliAction::Invalid(CliError::Unknown("--foo".into()))
+        );
+        // o primeiro argumento desconhecido é o reportado
+        assert_eq!(
+            parse(&["--a", "--b"]),
+            CliAction::Invalid(CliError::Unknown("--a".into()))
+        );
+        // argumento desconhecido tem prioridade sobre os demais erros
+        assert_eq!(
+            parse(&["--install", "--uninstall", "--x"]),
+            CliAction::Invalid(CliError::Unknown("--x".into()))
+        );
     }
 }
