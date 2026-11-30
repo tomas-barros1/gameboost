@@ -49,7 +49,7 @@ The editable config is `%APPDATA%\gameboost\config.toml`. See [`default_config.t
 | `min_game_secs` / `exit_grace_secs` | `5` / `6` | Wait before applying changes or undoing them, to avoid reacting to brief launches or restarts. |
 | `games` / `background` | Built-in lists | Replace the default executable lists. Use `extra_games` / `extra_background` to extend them instead. |
 
-To start GameBoost when you sign in, keep the executable in a permanent folder and run `.\gameboost.exe --install` from that folder in PowerShell. Use `.\gameboost.exe --uninstall` to remove the startup entry. To leave your current power plan alone for one run, launch with `--no-adjust-power-profile`.
+To start GameBoost when you sign in, keep the executable in a permanent folder and run `.\gameboost.exe --install` from that folder in PowerShell. Use `.\gameboost.exe --uninstall` to remove the startup entry. To leave your current power plan alone for one run, launch with `--no-adjust-power-profile`. Run `.\gameboost.exe --help` to list all options (the output follows your Windows display language).
 
 For troubleshooting, choose **Abrir log** in the tray menu or open `%LOCALAPPDATA%\gameboost\gameboost.log`. If GameBoost is force-closed during a game, it attempts to restore the power plan and re-enable Wi-Fi background scans on its next launch. Process priority changes aren't recovered after a forced exit.
 

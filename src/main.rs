@@ -13,12 +13,16 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use config::Config;
-use windows::core::GUID;
+use windows::core::{w, GUID, HSTRING};
+use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE, HANDLE};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
-use windows::Win32::Storage::FileSystem::WriteFile;
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, WriteFile, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
 use windows::Win32::System::Console::{
     AttachConsole, GetStdHandle, WriteConsoleW, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE,
 };
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -136,19 +140,58 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> CliAction {
 fn print_cli(text: &str) {
     // O executável é GUI para não abrir console ao iniciar pelo Explorer:
     // anexa ao console do terminal que o iniciou, se houver.
-    let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_ok();
+
+    // 1) stdout herdado: redirecionamento para arquivo/pipe, ou console já ligado.
     if let Ok(handle) = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) } {
-        if !handle.is_invalid() {
-            // WriteConsoleW evita depender da página de código do terminal.
-            let wide: Vec<u16> = text.encode_utf16().collect();
-            if unsafe { WriteConsoleW(handle, &wide, None, None) }.is_err() {
-                // Redirecionamentos (por exemplo, > help.txt) continuam em UTF-8.
-                let mut written = 0u32;
-                let _ =
-                    unsafe { WriteFile(handle, Some(text.as_bytes()), Some(&mut written), None) };
+        if !handle.is_invalid() && write_to_handle(handle, text) {
+            return;
+        }
+    }
+
+    // 2) Processo GUI sem handles herdados (cmd/PowerShell sem redirecionar):
+    //    abre o console anexado diretamente.
+    if attached {
+        let conout = unsafe {
+            CreateFileW(
+                w!("CONOUT$"),
+                GENERIC_WRITE.0,
+                FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                HANDLE::default(),
+            )
+        };
+        if let Ok(conout) = conout {
+            let ok = write_to_handle(conout, text);
+            let _ = unsafe { CloseHandle(conout) };
+            if ok {
+                return;
             }
         }
     }
+
+    // 3) Sem console nenhum (ex.: duplo clique com argumentos): mostra uma caixa de mensagem.
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            w!("GameBoost"),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
+
+/// Escreve em UTF-16 se o handle for um console (independe da página de código)
+/// ou em UTF-8 se for arquivo/pipe.
+fn write_to_handle(handle: HANDLE, text: &str) -> bool {
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    if unsafe { WriteConsoleW(handle, &wide, None, None) }.is_ok() {
+        return true;
+    }
+    let mut written = 0u32;
+    unsafe { WriteFile(handle, Some(text.as_bytes()), Some(&mut written), None) }.is_ok()
 }
 
 fn state_file() -> PathBuf {
