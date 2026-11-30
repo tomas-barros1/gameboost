@@ -1,0 +1,71 @@
+name: Release
+
+# Publica uma release quando uma tag vX.Y.Z é enviada (ex.: git tag v0.3.1 && git push --tags).
+# A versão da tag precisa ser igual à de Cargo.toml.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir tag x Cargo.toml
+        shell: pwsh
+        run: |
+          $m = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $ver = $m.Matches[0].Groups[1].Value
+          if ("v$ver" -ne $env:GITHUB_REF_NAME) {
+            throw "A tag $($env:GITHUB_REF_NAME) não bate com a versão do Cargo.toml (v$ver)"
+          }
+
+      - name: Rust stable
+        run: rustup toolchain install stable --profile minimal --component clippy --no-self-update
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Testes
+        run: cargo test --locked
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Empacotar e gerar SHA256
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $zip = "gameboost-$($env:TAG)-x86_64-windows.zip"
+
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/gameboost.exe dist/
+          Copy-Item README.md, default_config.toml dist/
+          Compress-Archive -Path dist/* -DestinationPath $zip
+          Copy-Item target/release/gameboost.exe ./gameboost.exe
+
+          # formato compatível com `sha256sum -c SHA256SUMS.txt` (LF, hash minúsculo, dois espaços)
+          $lines = foreach ($f in @("gameboost.exe", $zip)) {
+            "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), $f
+          }
+          [IO.File]::WriteAllText("SHA256SUMS.txt", (($lines -join "`n") + "`n"))
+
+          Get-Content SHA256SUMS.txt
+          Add-Content $env:GITHUB_STEP_SUMMARY "### SHA256"
+          Add-Content $env:GITHUB_STEP_SUMMARY '```'
+          Add-Content $env:GITHUB_STEP_SUMMARY (Get-Content SHA256SUMS.txt)
+          Add-Content $env:GITHUB_STEP_SUMMARY '```'
+
+      - name: Publicar release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $zip = "gameboost-$($env:TAG)-x86_64-windows.zip"
+          gh release create $env:TAG --verify-tag --generate-notes --title "GameBoost $($env:TAG)" gameboost.exe $zip SHA256SUMS.txt
