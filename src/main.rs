@@ -49,8 +49,8 @@ impl Lists {
     fn new(c: &Config) -> Self {
         let lower = |v: &Vec<String>| v.iter().map(|s| s.to_lowercase()).collect::<Vec<_>>();
         Lists {
-            games: lower(&c.games).into_iter().chain(lower(&c.extra_games).into_iter()).collect(),
-            background: lower(&c.background).into_iter().chain(lower(&c.extra_background).into_iter()).collect(),
+            games: lower(&c.games).into_iter().chain(lower(&c.extra_games)).collect(),
+            background: lower(&c.background).into_iter().chain(lower(&c.extra_background)).collect(),
             bg_class: if c.background_priority.eq_ignore_ascii_case("idle") { sys::IDLE } else { sys::BELOW_NORMAL },
         }
     }
@@ -162,7 +162,7 @@ impl Session {
         if let Some(g) = self.prev_scheme.take() {
             // como o original: só restaura se o plano ainda é o High Performance
             // (respeita quem trocou de plano no meio do jogo)
-            if sys::active_scheme().map_or(true, |c| c == sys::HIGH_PERF) {
+            if sys::active_scheme().is_none_or(|c| c == sys::HIGH_PERF) {
                 sys::set_scheme(&g);
             }
             let _ = fs::remove_file(state_file());
