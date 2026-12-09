@@ -261,6 +261,8 @@ struct Session {
     boosted: HashMap<u32, (String, u32)>,
     denied: HashSet<u32>, // pids em que o ajuste falhou (não tenta de novo)
     denied_logged: HashSet<String>, // nomes de app já avisados no log
+    reapplied: u32,       // vezes em que um app reverteu a prioridade e foi reaplicada
+    drift_logged: HashSet<String>, // nomes de app já avisados no log
     prev_scheme: Option<GUID>,
     _wifi: Option<sys::WifiSession>,
     last_seen: Instant,
@@ -296,6 +298,8 @@ impl Session {
             boosted: HashMap::new(),
             denied: HashSet::new(),
             denied_logged: HashSet::new(),
+            reapplied: 0,
+            drift_logged: HashSet::new(),
             prev_scheme,
             _wifi: wifi,
             last_seen: Instant::now(),
@@ -311,6 +315,19 @@ impl Session {
         self.boosted
             .retain(|pid, (name, _)| alive.get(pid).is_some_and(|n| *n == name.as_str()));
         self.denied.retain(|pid| alive.contains_key(pid));
+
+        // reaplica em quem reverteu a prioridade sozinho (ex.: renderer da aba visível do Chrome)
+        for (pid, t) in &self.throttled {
+            if sys::reapply_if_drifted(*pid, l.bg_class, t.eco, t.low_mem) == Some(true) {
+                self.reapplied += 1;
+                if self.drift_logged.insert(t.name.clone()) {
+                    log(&format!(
+                        "{} (pid {}) reverteu a prioridade; reaplicando a cada verificação",
+                        t.name, pid
+                    ));
+                }
+            }
+        }
         for p in procs {
             if p.pid <= 4 || p.pid == me {
                 continue;
@@ -374,6 +391,12 @@ impl Session {
         }
         drop(self._wifi.take()); // desliga media streaming e religa o background scan
         let _ = fs::remove_file(wifi_flag());
+        if self.reapplied > 0 {
+            log(&format!(
+                "{} reaplicações de prioridade durante a sessão",
+                self.reapplied
+            ));
+        }
         log("jogo encerrado, tudo restaurado");
     }
 }

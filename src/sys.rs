@@ -136,6 +136,41 @@ pub fn restore(pid: u32, orig: u32, eco: bool, low_mem: bool) {
     }
 }
 
+/// Reaplica o rebaixamento se o processo reverteu a prioridade por conta própria
+/// (o Chrome, por exemplo, devolve o renderer da aba visível para NORMAL).
+/// `Some(true)` = tinha revertido e foi reaplicado; `Some(false)` = já estava correto;
+/// `None` = não foi possível abrir o processo (provavelmente já saiu).
+pub fn reapply_if_drifted(pid: u32, class: u32, eco: bool, low_mem: bool) -> Option<bool> {
+    unsafe {
+        let h = open(pid)?;
+        // processo que já terminou mas ainda tem handle aberto em outro processo não conta
+        const STILL_ACTIVE: u32 = 259;
+        let mut exit_code = 0u32;
+        if GetExitCodeProcess(h, &mut exit_code).is_err() || exit_code != STILL_ACTIVE {
+            let _ = CloseHandle(h);
+            return None;
+        }
+        let current = GetPriorityClass(h);
+        let result = if current == 0 {
+            None
+        } else if current == class {
+            Some(false)
+        } else {
+            if SetPriorityClass(h, PROCESS_CREATION_FLAGS(class)).is_ok() {
+                if eco {
+                    set_eco(h, true);
+                }
+                if low_mem {
+                    set_mem(h, 1);
+                }
+            }
+            Some(true)
+        };
+        let _ = CloseHandle(h);
+        result
+    }
+}
+
 /// Sobe a prioridade do jogo. Devolve a original.
 pub fn boost(pid: u32, class: u32) -> Option<u32> {
     unsafe {
@@ -272,5 +307,52 @@ pub fn timestamp() -> String {
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
             t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Child, Command, Stdio};
+
+    const NORMAL: u32 = 0x0000_0020;
+
+    fn spawn_sleeper() -> Child {
+        Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("ping deve existir no Windows")
+    }
+
+    #[test]
+    fn reapply_detects_and_fixes_priority_drift() {
+        let mut child = spawn_sleeper();
+        let pid = child.id();
+
+        let orig = throttle(pid, IDLE, false, false).expect("deve rebaixar o próprio filho");
+        assert_eq!(orig, NORMAL);
+        // já está correto: nada a fazer
+        assert_eq!(reapply_if_drifted(pid, IDLE, false, false), Some(false));
+
+        // simula o Chrome devolvendo o processo para NORMAL
+        assert!(boost(pid, NORMAL).is_some());
+        assert_eq!(reapply_if_drifted(pid, IDLE, false, false), Some(true));
+        assert_eq!(reapply_if_drifted(pid, IDLE, false, false), Some(false));
+
+        restore(pid, orig, false, false);
+        assert_eq!(reapply_if_drifted(pid, NORMAL, false, false), Some(false));
+
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn reapply_returns_none_for_missing_process() {
+        let mut child = spawn_sleeper();
+        let pid = child.id();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(reapply_if_drifted(pid, IDLE, false, false), None);
     }
 }

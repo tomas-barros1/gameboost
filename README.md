@@ -16,7 +16,7 @@ GameBoost undoes its session changes on a normal game exit, pause, or quit. You 
 
 ## What it changes
 
-- **Background apps:** Lowers CPU scheduling priority for selected apps such as Chrome, Steam, and Battle.net. It also applies EcoQoS and lowers memory priority by default.
+- **Background apps:** Lowers CPU scheduling priority for selected apps such as Chrome, Steam, and Battle.net. It also applies EcoQoS and lowers memory priority by default. Apps that undo this on their own (Chrome restores the visible tab's renderer to Normal) are re-lowered on the next check, roughly every 3 seconds while a game is running.
 - **Power:** Switches to the Windows **High Performance** plan if available. Turn this off if you prefer to keep your current power plan, especially on a laptop running on battery.
 - **Wi-Fi:** Requests media streaming mode and disables background scans on wireless adapters during play. This can help if Wi-Fi scans cause latency spikes; it doesn't affect Ethernet.
 - **Your game:** Leaves the game's own priority alone by default. Set `boost_game = true` to use `Above Normal` instead.
