@@ -68,4 +68,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           $zip = "gameboost-$($env:TAG)-x86_64-windows.zip"
-          gh release create $env:TAG --verify-tag --generate-notes --title "GameBoost $($env:TAG)" gameboost.exe $zip SHA256SUMS.txt
+          $notesFile = ".github/release-notes/$($env:TAG).md"
+          $notesArgs = if (Test-Path -LiteralPath $notesFile -PathType Leaf) {
+            @('--notes-file', $notesFile)
+          } else {
+            @('--generate-notes')
+          }
+          gh release create $env:TAG --verify-tag @notesArgs --title "GameBoost $($env:TAG)" gameboost.exe $zip SHA256SUMS.txt

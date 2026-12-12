@@ -313,13 +313,14 @@ pub fn timestamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::process::CommandExt;
     use std::process::{Child, Command, Stdio};
-
-    const NORMAL: u32 = 0x0000_0020;
 
     fn spawn_sleeper() -> Child {
         Command::new("ping")
             .args(["-n", "60", "127.0.0.1"])
+            // Do not depend on the priority inherited from the CI runner.
+            .creation_flags(BELOW_NORMAL)
             .stdout(Stdio::null())
             .spawn()
             .expect("ping deve existir no Windows")
@@ -331,17 +332,17 @@ mod tests {
         let pid = child.id();
 
         let orig = throttle(pid, IDLE, false, false).expect("deve rebaixar o próprio filho");
-        assert_eq!(orig, NORMAL);
+        assert_eq!(orig, BELOW_NORMAL);
         // já está correto: nada a fazer
         assert_eq!(reapply_if_drifted(pid, IDLE, false, false), Some(false));
 
-        // simula o Chrome devolvendo o processo para NORMAL
-        assert!(boost(pid, NORMAL).is_some());
+        // Simula um app aumentando a própria prioridade.
+        assert!(boost(pid, orig).is_some());
         assert_eq!(reapply_if_drifted(pid, IDLE, false, false), Some(true));
         assert_eq!(reapply_if_drifted(pid, IDLE, false, false), Some(false));
 
         restore(pid, orig, false, false);
-        assert_eq!(reapply_if_drifted(pid, NORMAL, false, false), Some(false));
+        assert_eq!(reapply_if_drifted(pid, orig, false, false), Some(false));
 
         let _ = child.kill();
         let _ = child.wait();
