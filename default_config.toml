@@ -16,15 +16,18 @@ boost_game            = false    # sobe o jogo para "above normal"
 
 games = [
     # nomes em minúsculas, exe do jogo e não do launcher; confira no Gerenciador de Tarefas
-    "csgo.exe", "cs2.exe", "diablo iii64.exe", "diablo iv.exe", "dota2.exe",
-    "fortniteclient-win64-shipping.exe", "hl2.exe", "hearthstone.exe",
-    "heroesofthestorm_x64.exe", "league of legends.exe", "left4dead2.exe",
+    # Valve
+    "csgo.exe", "cs2.exe", "dota2.exe", "hl2.exe", "left4dead2.exe", "deadlock.exe",
+
+    # Outros jogos
+    "diablo iii64.exe", "diablo iv.exe", "fortniteclient-win64-shipping.exe",
+    "hearthstone.exe", "heroesofthestorm_x64.exe", "league of legends.exe",
     "overwatch.exe", "tslgame.exe", "quakechampions.exe", "rocketleague.exe",
     "sc2_x64.exe", "valorant-win64-shipping.exe",
     "eldenring.exe", "cyberpunk2077.exe", "gta5.exe", "fifa23.exe", "fifa24.exe",
     "robloxplayerbeta.exe", "haloinfinite.exe", "among us.exe",
     "r5apex.exe", "r5apex_dx12.exe", "cod.exe", "bf2042.exe", "discovery.exe",
-    "forzahorizon5.exe",
+    "forzahorizon5.exe", "rainbowsix.exe",
 ]
 
 background = [
