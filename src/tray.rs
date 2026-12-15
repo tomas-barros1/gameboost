@@ -13,12 +13,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, PostMessageW,
-    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu,
-    TranslateMessage, HICON, IDI_APPLICATION, LR_DEFAULTCOLOR, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    MSG, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_NULL,
-    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_USER, WNDCLASSW,
+    DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, MessageBoxW,
+    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
+    TrackPopupMenu, TranslateMessage, HICON, IDI_APPLICATION, LR_DEFAULTCOLOR, MB_ICONERROR, MB_OK,
+    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SW_SHOWNORMAL,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
+    WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP,
+    WM_USER, WNDCLASSW,
 };
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/gameboost.png");
@@ -30,13 +31,59 @@ const ID_TOGGLE_PAUSE: usize = 1001;
 const ID_OPEN_CONFIG: usize = 1002;
 const ID_OPEN_LOG: usize = 1003;
 const ID_EXIT: usize = 1004;
+const ID_TOGGLE_AUTOSTART: usize = 1005;
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static SHARED: OnceLock<TrayState> = OnceLock::new();
 
+#[derive(Clone, Copy)]
+enum Language {
+    English,
+    Portuguese,
+}
+
+impl Language {
+    fn choose<T>(self, english: T, portuguese: T) -> T {
+        match self {
+            Self::English => english,
+            Self::Portuguese => portuguese,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Status<'a> {
+    Idle,
+    Paused,
+    Waiting(&'a str),
+    InGame(&'a str),
+}
+
+impl Status<'_> {
+    fn text(self, language: Language) -> String {
+        match self {
+            Self::Idle => language
+                .choose("GameBoost — Idle", "GameBoost — Ocioso")
+                .into(),
+            Self::Paused => language
+                .choose("GameBoost — Paused", "GameBoost — Pausado")
+                .into(),
+            Self::Waiting(game) => format!(
+                "{}: {game}",
+                language.choose("GameBoost — Waiting", "GameBoost — Aguardando")
+            ),
+            Self::InGame(game) => format!(
+                "{}: {game}",
+                language.choose("GameBoost — In game", "GameBoost — Em jogo")
+            ),
+        }
+    }
+}
+
 pub struct TrayState {
     hwnd: AtomicIsize,
     hicon: AtomicIsize,
+    language: Language,
     status: Mutex<String>,
     paused: AtomicBool,
     quit: AtomicBool,
@@ -64,8 +111,8 @@ impl TrayState {
         });
     }
 
-    pub fn set_status(&self, text: impl Into<String>) {
-        let text = text.into();
+    pub fn set_status(&self, status: Status<'_>) {
+        let text = status.text(self.language);
         {
             let mut s = self.status.lock().unwrap_or_else(|e| e.into_inner());
             if *s == text {
@@ -110,10 +157,16 @@ impl TrayState {
 }
 
 pub fn init(on_open_config: fn(), on_open_log: fn()) -> &'static TrayState {
+    let language = if crate::is_portuguese() {
+        Language::Portuguese
+    } else {
+        Language::English
+    };
     SHARED.get_or_init(|| TrayState {
         hwnd: AtomicIsize::new(0),
         hicon: AtomicIsize::new(0),
-        status: Mutex::new("GameBoost — Ocioso".into()),
+        language,
+        status: Mutex::new(Status::Idle.text(language)),
         paused: AtomicBool::new(false),
         quit: AtomicBool::new(false),
         worker_done: AtomicBool::new(false),
@@ -193,16 +246,44 @@ unsafe fn show_menu(hwnd: HWND) {
     let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(status_w.as_ptr()));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
 
+    let language = st.language;
     let pause_label = if st.is_paused() {
-        w!("Retomar")
+        language.choose(w!("Resume"), w!("Retomar"))
     } else {
-        w!("Pausar")
+        language.choose(w!("Pause"), w!("Pausar"))
     };
     let _ = AppendMenuW(menu, MF_STRING, ID_TOGGLE_PAUSE, pause_label);
-    let _ = AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, w!("Abrir config.toml"));
-    let _ = AppendMenuW(menu, MF_STRING, ID_OPEN_LOG, w!("Abrir log"));
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        ID_OPEN_CONFIG,
+        language.choose(w!("Open config.toml"), w!("Abrir config.toml")),
+    );
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        ID_OPEN_LOG,
+        language.choose(w!("Open log"), w!("Abrir log")),
+    );
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-    let _ = AppendMenuW(menu, MF_STRING, ID_EXIT, w!("Sair"));
+    let autostart_flags = match crate::autostart_status() {
+        Some(true) => MF_CHECKED,
+        Some(false) => MF_UNCHECKED,
+        None => MF_GRAYED,
+    };
+    let autostart_label = language.choose(w!("Start with Windows"), w!("Iniciar com o Windows"));
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING | autostart_flags,
+        ID_TOGGLE_AUTOSTART,
+        autostart_label,
+    );
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        ID_EXIT,
+        language.choose(w!("Quit"), w!("Sair")),
+    );
 
     let mut pt = POINT::default();
     let _ = GetCursorPos(&mut pt);
@@ -260,6 +341,16 @@ unsafe extern "system" fn wnd_proc(
                     }
                     ID_OPEN_CONFIG => (st.on_open_config)(),
                     ID_OPEN_LOG => (st.on_open_log)(),
+                    ID_TOGGLE_AUTOSTART => {
+                        if !crate::autostart_status().is_some_and(|on| crate::autostart(!on)) {
+                            let message = st.language.choose(
+                                w!("Could not change whether GameBoost starts with Windows."),
+                                w!("Não foi possível alterar a inicialização do GameBoost com o Windows."),
+                            );
+                            let _ =
+                                MessageBoxW(hwnd, message, w!("GameBoost"), MB_OK | MB_ICONERROR);
+                        }
+                    }
                     ID_EXIT => {
                         st.request_quit();
                         PostQuitMessage(0);
@@ -364,6 +455,7 @@ mod tests {
         TrayState {
             hwnd: AtomicIsize::new(0),
             hicon: AtomicIsize::new(0),
+            language: Language::English,
             status: Mutex::new(String::new()),
             paused: AtomicBool::new(false),
             quit: AtomicBool::new(false),
@@ -372,6 +464,27 @@ mod tests {
             wake: Condvar::new(),
             on_open_config: dummy,
             on_open_log: dummy,
+        }
+    }
+
+    #[test]
+    fn status_text_is_localized() {
+        for (status, english, portuguese) in [
+            (Status::Idle, "GameBoost — Idle", "GameBoost — Ocioso"),
+            (Status::Paused, "GameBoost — Paused", "GameBoost — Pausado"),
+            (
+                Status::Waiting("cs2.exe"),
+                "GameBoost — Waiting: cs2.exe",
+                "GameBoost — Aguardando: cs2.exe",
+            ),
+            (
+                Status::InGame("cs2.exe"),
+                "GameBoost — In game: cs2.exe",
+                "GameBoost — Em jogo: cs2.exe",
+            ),
+        ] {
+            assert_eq!(status.text(Language::English), english);
+            assert_eq!(status.text(Language::Portuguese), portuguese);
         }
     }
 

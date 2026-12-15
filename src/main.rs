@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 
 use config::Config;
 use windows::core::{w, GUID, HSTRING};
-use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE, HANDLE};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GENERIC_WRITE, HANDLE,
+};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, WriteFile, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -22,6 +24,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Console::{
     AttachConsole, GetStdHandle, WriteConsoleW, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE,
 };
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_ANY};
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -416,7 +419,27 @@ fn recover_after_crash() {
     }
 }
 
-fn autostart(on: bool) {
+fn autostart_status() -> Option<bool> {
+    let mut size = 0;
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+            w!("GameBoost"),
+            RRF_RT_ANY,
+            None,
+            None,
+            Some(&mut size),
+        )
+    };
+    match result {
+        ERROR_SUCCESS => Some(true),
+        ERROR_FILE_NOT_FOUND => Some(false),
+        _ => None,
+    }
+}
+
+fn autostart(on: bool) -> bool {
     let exe = std::env::current_exe()
         .map(|p| format!("\"{}\"", p.display()))
         .unwrap_or_default();
@@ -446,6 +469,7 @@ fn autostart(on: bool) {
         if on { "on" } else { "off" },
         if ok { "ok" } else { "falhou" }
     ));
+    ok
 }
 
 fn open_config() {
@@ -500,7 +524,7 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
                 log("pausado pelo usuário");
                 was_paused = true;
             }
-            tray.set_status("GameBoost — Pausado");
+            tray.set_status(tray::Status::Paused);
             tray.wait(Duration::from_millis(cfg.poll_interval_ms.max(500)), paused);
             continue;
         } else if was_paused {
@@ -531,7 +555,7 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
                     now
                 });
                 if first_seen.elapsed() < Duration::from_secs(cfg.min_game_secs) {
-                    tray.set_status(format!("GameBoost — Aguardando: {game}"));
+                    tray.set_status(tray::Status::Waiting(game));
                     tray.wait(Duration::from_millis(1000), paused);
                     continue;
                 }
@@ -542,15 +566,15 @@ fn worker_loop(tray: &'static tray::TrayState, no_power: bool) {
                 s.last_seen = Instant::now();
                 s.apply(&cfg, &lists, &procs);
             }
-            tray.set_status(format!("GameBoost — Em jogo: {game}"));
+            tray.set_status(tray::Status::InGame(game));
         } else if session
             .as_ref()
             .is_some_and(|s| s.last_seen.elapsed() > Duration::from_secs(cfg.exit_grace_secs))
         {
             session.take().unwrap().stop(&procs);
-            tray.set_status("GameBoost — Ocioso");
+            tray.set_status(tray::Status::Idle);
         } else if session.is_none() {
-            tray.set_status("GameBoost — Ocioso");
+            tray.set_status(tray::Status::Idle);
         }
 
         let ms = if session.is_some() {
@@ -584,8 +608,12 @@ fn main() {
             print_cli(&text);
             std::process::exit(2);
         }
-        CliAction::Install => autostart(true),
-        CliAction::Uninstall => autostart(false),
+        CliAction::Install => {
+            autostart(true);
+        }
+        CliAction::Uninstall => {
+            autostart(false);
+        }
         CliAction::Run { no_power } => {
             if sys::already_running() {
                 return;

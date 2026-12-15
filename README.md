@@ -10,7 +10,7 @@ GameBoost is a lightweight Windows tray app that detects when you start a game a
 
 1. Download and run `gameboost.exe` from the latest release. The ZIP contains the same executable plus the README and sample config.
 2. Launch a supported game. GameBoost waits briefly before making changes so a short-lived launcher process doesn't trigger game mode.
-3. Right-click the GameBoost tray icon to check its status, pause or resume monitoring, open the config or log, or quit. The current tray menu is in Portuguese: **Pausar** means Pause, **Retomar** means Resume, and **Sair** means Quit.
+3. Right-click the GameBoost tray icon to check its status, pause or resume monitoring, open the config or log, or quit. The tray menu and status are available in English and Portuguese. GameBoost uses Portuguese when your system language is Portuguese and English otherwise.
 
 GameBoost undoes its session changes on a normal game exit, pause, or quit. You can run it as a regular user; Windows may prevent it from adjusting apps running as administrator.
 
@@ -27,7 +27,7 @@ GameBoost doesn't cap background CPU usage or guarantee higher FPS. It's most us
 
 Built-in detection includes CS2, VALORANT, Fortnite, Overwatch, League of Legends, Dota 2, Diablo IV, PUBG, Rocket League, Elden Ring, Cyberpunk 2077, and more. See the [full executable list](default_config.toml).
 
-Don't see your game? Find its `.exe` in **Task Manager → Details**, then choose **Abrir config.toml** in the tray menu and edit the existing `extra_games` line:
+Don't see your game? Find its `.exe` in **Task Manager → Details**, then choose **Open config.toml** in the tray menu and edit the existing `extra_games` line:
 
 ```toml
 extra_games = ["mygame.exe"]
@@ -49,9 +49,9 @@ The editable config is `%APPDATA%\gameboost\config.toml`. See [`default_config.t
 | `min_game_secs` / `exit_grace_secs` | `5` / `6` | Wait before applying changes or undoing them, to avoid reacting to brief launches or restarts. |
 | `games` / `background` | Built-in lists | Replace the default executable lists. Use `extra_games` / `extra_background` to extend them instead. |
 
-To start GameBoost when you sign in, keep the executable in a permanent folder and run `.\gameboost.exe --install` from that folder in PowerShell. Use `.\gameboost.exe --uninstall` to remove the startup entry. To leave your current power plan alone for one run, launch with `--no-adjust-power-profile`. Run `.\gameboost.exe --help` to list all options (the output follows your Windows display language).
+To start GameBoost when you sign in, keep the executable in a permanent folder, then right-click the tray icon and select **Start with Windows** (**Iniciar com o Windows** in Portuguese). Select it again to remove the startup entry. You can also use `--install` or `--uninstall` from PowerShell. To leave your current power plan alone for one run, launch with `--no-adjust-power-profile`. Run `.\gameboost.exe --help` to list all options (the output follows your Windows display language).
 
-For troubleshooting, choose **Abrir log** in the tray menu or open `%LOCALAPPDATA%\gameboost\gameboost.log`. If GameBoost is force-closed during a game, it attempts to restore the power plan and re-enable Wi-Fi background scans on its next launch. Process priority changes aren't recovered after a forced exit.
+For troubleshooting, choose **Open log** in the tray menu or open `%LOCALAPPDATA%\gameboost\gameboost.log`. If GameBoost is force-closed during a game, it attempts to restore the power plan and re-enable Wi-Fi background scans on its next launch. Process priority changes aren't recovered after a forced exit.
 
 ## Inspired by GameBoostHD
 
