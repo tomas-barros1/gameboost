@@ -259,6 +259,99 @@ struct Throttled {
     low_mem: bool,
 }
 
+fn game_power_plan(cfg: &Config) -> Result<Option<GUID>, &'static str> {
+    if !cfg.high_performance_plan {
+        return Ok(None);
+    }
+    let Some(guid) = &cfg.power_plan_guid else {
+        return Ok(Some(sys::HIGH_PERF));
+    };
+    let parts: Vec<_> = guid.trim().split('-').collect();
+    if parts.iter().map(|part| part.len()).ne([8, 4, 4, 4, 12])
+        || !parts
+            .iter()
+            .all(|part| part.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Err("power_plan_guid must be a GUID in the format shown by powercfg /list");
+    }
+    u128::from_str_radix(&parts.concat(), 16)
+        .map(|guid| Some(GUID::from_u128(guid)))
+        .map_err(|_| "power_plan_guid contains invalid hexadecimal digits")
+}
+
+struct PowerChange {
+    previous: GUID,
+    applied: GUID,
+}
+
+impl PowerChange {
+    fn encode(&self) -> String {
+        format!(
+            "{:032x} {:032x}",
+            self.previous.to_u128(),
+            self.applied.to_u128()
+        )
+    }
+
+    fn decode(state: &str) -> Option<Self> {
+        let parse = |s| u128::from_str_radix(s, 16).ok().map(GUID::from_u128);
+        let mut parts = state.split_whitespace();
+        let previous = parse(parts.next()?)?;
+        let applied = match parts.next() {
+            Some(part) => parse(part)?,
+            None => sys::HIGH_PERF, // Older releases only stored the previous plan.
+        };
+        parts.next().is_none().then_some(Self { previous, applied })
+    }
+
+    fn restore_target(&self, active: Option<GUID>) -> Option<GUID> {
+        (active == Some(self.applied)).then_some(self.previous)
+    }
+
+    fn begin(cfg: &Config) -> Option<Self> {
+        let applied = match game_power_plan(cfg) {
+            Ok(plan) => plan?,
+            Err(error) => {
+                log(error);
+                return None;
+            }
+        };
+        let previous = sys::active_scheme()?;
+        if previous == applied {
+            return None;
+        }
+        let change = Self { previous, applied };
+        // Record both plans before switching so recovery can respect manual changes.
+        if let Err(error) = fs::write(state_file(), change.encode()) {
+            log(&format!(
+                "could not save power plan recovery state: {error}"
+            ));
+            return None;
+        }
+        if !sys::set_scheme(&applied) {
+            log(&format!("could not activate power plan {applied:?}"));
+            let _ = fs::remove_file(state_file());
+            return None;
+        }
+        Some(change)
+    }
+
+    fn restore(&self) {
+        let active = sys::active_scheme();
+        if active.is_none() {
+            log("could not read the active power plan; keeping recovery state");
+            return;
+        }
+        if let Some(previous) = self.restore_target(active) {
+            if !sys::set_scheme(&previous) {
+                log("could not restore the previous power plan; keeping recovery state");
+                return;
+            }
+        }
+        let _ = fs::remove_file(state_file());
+    }
+}
+
 struct Session {
     throttled: HashMap<u32, Throttled>, // pid -> estado aplicado
     boosted: HashMap<u32, (String, u32)>,
@@ -266,23 +359,14 @@ struct Session {
     denied_logged: HashSet<String>, // nomes de app já avisados no log
     reapplied: u32,       // vezes em que um app reverteu a prioridade e foi reaplicada
     drift_logged: HashSet<String>, // nomes de app já avisados no log
-    prev_scheme: Option<GUID>,
+    power_change: Option<PowerChange>,
     _wifi: Option<sys::WifiSession>,
     last_seen: Instant,
 }
 
 impl Session {
     fn start(cfg: &Config) -> Self {
-        let mut prev_scheme = None;
-        if cfg.high_performance_plan {
-            if let Some(cur) = sys::active_scheme() {
-                if cur != sys::HIGH_PERF && sys::set_scheme(&sys::HIGH_PERF) {
-                    // persiste p/ restaurar mesmo se o processo for morto no meio do jogo
-                    let _ = fs::write(state_file(), format!("{:032x}", cur.to_u128()));
-                    prev_scheme = Some(cur);
-                }
-            }
-        }
+        let power_change = PowerChange::begin(cfg);
         let wifi = if cfg.wifi_media_mode {
             sys::WifiSession::start()
         } else {
@@ -293,7 +377,7 @@ impl Session {
         }
         log(&format!(
             "jogo detectado (plano={}, wifi={})",
-            prev_scheme.is_some(),
+            power_change.is_some(),
             wifi.is_some()
         ));
         Session {
@@ -303,7 +387,7 @@ impl Session {
             denied_logged: HashSet::new(),
             reapplied: 0,
             drift_logged: HashSet::new(),
-            prev_scheme,
+            power_change,
             _wifi: wifi,
             last_seen: Instant::now(),
         }
@@ -384,13 +468,8 @@ impl Session {
                 sys::restore(pid, orig, false, false);
             }
         }
-        if let Some(g) = self.prev_scheme.take() {
-            // como o original: só restaura se o plano ainda é o High Performance
-            // (respeita quem trocou de plano no meio do jogo)
-            if sys::active_scheme().is_none_or(|c| c == sys::HIGH_PERF) {
-                sys::set_scheme(&g);
-            }
-            let _ = fs::remove_file(state_file());
+        if let Some(change) = self.power_change.take() {
+            change.restore();
         }
         drop(self._wifi.take()); // desliga media streaming e religa o background scan
         let _ = fs::remove_file(wifi_flag());
@@ -404,18 +483,19 @@ impl Session {
     }
 }
 
-/// Se o programa foi morto durante um jogo, o plano de energia ficou em High Performance.
+/// Recover power and Wi-Fi settings after an interrupted game session.
 fn recover_after_crash() {
     if wifi_flag().exists() {
         sys::wifi_restore_scan();
         let _ = fs::remove_file(wifi_flag());
     }
     if let Ok(s) = fs::read_to_string(state_file()) {
-        if let Ok(v) = u128::from_str_radix(s.trim(), 16) {
-            sys::set_scheme(&GUID::from_u128(v));
-            log("plano de energia restaurado após encerramento anormal");
+        if let Some(change) = PowerChange::decode(&s) {
+            change.restore();
+        } else {
+            log("invalid power plan recovery state; ignoring it");
+            let _ = fs::remove_file(state_file());
         }
-        let _ = fs::remove_file(state_file());
     }
 }
 
@@ -633,6 +713,40 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selects_custom_power_plan_and_respects_disable_flag() {
+        let (defaults, _) = config::parse_merged(None);
+        assert_eq!(game_power_plan(&defaults), Ok(Some(sys::HIGH_PERF)));
+        let (mut cfg, warning) = config::parse_merged(Some(
+            r#"power_plan_guid = "54BA75DF-b01e-4558-8581-00ae21f20794""#,
+        ));
+        assert!(warning.is_none());
+        assert_eq!(
+            game_power_plan(&cfg),
+            Ok(Some(GUID::from_u128(
+                0x54ba75df_b01e_4558_8581_00ae21f20794
+            )))
+        );
+        cfg.power_plan_guid = Some("invalid".into());
+        assert!(game_power_plan(&cfg).is_err());
+        cfg.high_performance_plan = false;
+        assert_eq!(game_power_plan(&cfg), Ok(None));
+    }
+
+    #[test]
+    fn power_recovery_tracks_the_plan_applied_and_reads_legacy_state() {
+        let previous = GUID::from_u128(1);
+        let applied = GUID::from_u128(2);
+        let state = PowerChange { previous, applied };
+        let recovered = PowerChange::decode(&state.encode()).unwrap();
+        assert_eq!(recovered.restore_target(Some(applied)), Some(previous));
+        assert_eq!(recovered.restore_target(Some(GUID::from_u128(3))), None);
+        assert_eq!(recovered.restore_target(None), None);
+        let legacy = PowerChange::decode(&format!("{:032x}", previous.to_u128())).unwrap();
+        assert_eq!(legacy.restore_target(Some(sys::HIGH_PERF)), Some(previous));
+        assert!(PowerChange::decode("invalid").is_none());
+    }
 
     #[test]
     fn lists_merge_and_lowercase() {

@@ -17,7 +17,7 @@ GameBoost undoes its session changes on a normal game exit, pause, or quit. You 
 ## What it changes
 
 - **Background apps:** Lowers CPU scheduling priority for selected apps such as Chrome, Steam, and Battle.net. It also applies EcoQoS and lowers memory priority by default. Apps that undo this on their own (Chrome restores the visible tab's renderer to Normal) are re-lowered on the next check, roughly every 3 seconds while a game is running.
-- **Power:** Switches to the Windows **High Performance** plan if available. Turn this off if you prefer to keep your current power plan, especially on a laptop running on battery.
+- **Power:** Switches to **High Performance** by default, or to a custom Windows power plan if configured. Turn this off if you prefer to keep your current plan, especially on a laptop running on battery.
 - **Wi-Fi:** Requests media streaming mode and disables background scans on wireless adapters during play. This can help if Wi-Fi scans cause latency spikes; it doesn't affect Ethernet.
 - **Your game:** Leaves the game's own priority alone by default. Set `boost_game = true` to use `Above Normal` instead.
 
@@ -43,7 +43,8 @@ The editable config is `%APPDATA%\gameboost\config.toml`. See [`default_config.t
 
 | Setting | Default | What it controls |
 | --- | --- | --- |
-| `high_performance_plan` | `true` | Switch to High Performance during gameplay. |
+| `high_performance_plan` | `true` | Switch power plans during gameplay. Set to `false` to keep the current plan. |
+| `power_plan_guid` | Unset | Optional GUID of an installed plan to use instead of High Performance. Run `powercfg /list` to find it. |
 | `wifi_media_mode` | `true` | Enable Wi-Fi media streaming mode and disable background scans during gameplay. |
 | `eco_qos` / `low_memory_priority` | `true` | Apply EcoQoS and lower memory priority for selected background apps. |
 | `background_priority` | `"idle"` | Use `"below_normal"` for a less aggressive priority change. |
@@ -52,6 +53,8 @@ The editable config is `%APPDATA%\gameboost\config.toml`. See [`default_config.t
 | `games` / `background` | Built-in lists | Replace the default executable lists. Use `extra_games` / `extra_background` to extend them instead. |
 
 To start GameBoost when you sign in, keep the executable in a permanent folder, then right-click the tray icon and select **Start with Windows** (**Iniciar com o Windows** in Portuguese). Select it again to remove the startup entry. You can also use `--install` or `--uninstall` from PowerShell. To leave your current power plan alone for one run, launch with `--no-adjust-power-profile`. Run `.\gameboost.exe --help` to list all options (the output follows your Windows display language).
+
+For a custom gaming plan, set `high_performance_plan = true` and add `power_plan_guid = "YOUR-PLAN-GUID"` to `config.toml`. Keep your usual plan active before launching a game. GameBoost switches to the custom plan on game detection and restores the previous one when the session ends, unless you manually switched plans in the meantime.
 
 For troubleshooting, choose **Open log** in the tray menu or open `%LOCALAPPDATA%\gameboost\gameboost.log`. If GameBoost is force-closed during a game, it attempts to restore the power plan and re-enable Wi-Fi background scans on its next launch. Process priority changes aren't recovered after a forced exit.
 

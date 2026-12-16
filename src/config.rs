@@ -16,6 +16,8 @@ pub struct Config {
     pub exit_grace_secs: u64,
     pub min_game_secs: u64,
     pub high_performance_plan: bool,
+    #[serde(default)]
+    pub power_plan_guid: Option<String>,
     pub wifi_media_mode: bool,
     pub eco_qos: bool,
     pub low_memory_priority: bool,

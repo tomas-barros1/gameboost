@@ -8,6 +8,7 @@ exit_grace_secs         = 6      # espera antes de restaurar (jogos que reinicia
 min_game_secs           = 5      # o jogo precisa ficar aberto por este tempo antes de ativar (evita stubs/crashes; 0 = imediato)
 
 high_performance_plan = true     # troca o plano de energia e restaura depois
+# power_plan_guid = "00000000-0000-0000-0000-000000000000" # Optional: use a plan GUID from powercfg /list.
 wifi_media_mode       = true     # Wi-Fi em media streaming mode (evita scan em segundo plano)
 eco_qos               = true     # marca apps de fundo como EcoQoS
 low_memory_priority   = true     # prioridade de memória baixa p/ apps de fundo
