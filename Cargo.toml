@@ -7,6 +7,7 @@ description = "Prioriza jogos no Windows: baixa prioridade/EcoQoS de apps em seg
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+toml_edit = "0.22"
 
 [dependencies.windows]
 version = "0.58"
@@ -25,6 +26,7 @@ features = [
     "Win32_Graphics_Gdi",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Controls_Dialogs",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]

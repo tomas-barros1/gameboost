@@ -1,5 +1,11 @@
 use serde::Deserialize;
-use std::{fs, path::PathBuf, time::SystemTime};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+use toml_edit::{value, Array, DocumentMut};
 
 const DEFAULT: &str = include_str!("../default_config.toml");
 
@@ -82,9 +88,101 @@ pub fn load() -> (Config, Option<String>) {
     }
 }
 
+fn with_extra_game(source: &str, executable: &Path) -> io::Result<Option<String>> {
+    let name = executable
+        .file_name()
+        .filter(|_| {
+            executable
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        })
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected a game executable (.exe)",
+            )
+        })?
+        .to_string_lossy()
+        .to_lowercase();
+
+    let (config, warning) = parse_merged(Some(source));
+    if let Some(warning) = warning {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, warning));
+    }
+    if config
+        .games
+        .iter()
+        .chain(&config.extra_games)
+        .any(|entry| entry.to_lowercase() == name)
+    {
+        return Ok(None);
+    }
+
+    let mut doc = source.parse::<DocumentMut>().map_err(io::Error::other)?;
+    let games = doc.entry("extra_games").or_insert(value(Array::new()));
+    games
+        .as_array_mut()
+        .expect("validated extra_games array")
+        .push(name);
+    Ok(Some(doc.to_string()))
+}
+
+pub fn add_game(executable: &Path) -> io::Result<bool> {
+    let path = config_path();
+    let source = match fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => DEFAULT.to_owned(),
+        Err(error) => return Err(error),
+    };
+    let Some(updated) = with_extra_game(&source, executable)? else {
+        return Ok(false);
+    };
+
+    let temporary = path.with_extension(format!("toml.{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let written = file.write_all(updated.as_bytes());
+    drop(file);
+    let saved = written.and_then(|()| fs::rename(&temporary, &path));
+    if let Err(error) = saved {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn add_game_keeps_comments_and_only_saves_executable_name() {
+        let source = "# My config\npoll_interval_ms = 9000\nextra_games = [\"old.exe\"] # keep\n";
+        let updated = with_extra_game(source, Path::new(r"C:\Games\My Game.EXE"))
+            .unwrap()
+            .unwrap();
+        assert!(updated.contains("# My config"));
+        assert!(updated.contains("# keep"));
+        let (config, warning) = parse_merged(Some(&updated));
+        assert!(warning.is_none());
+        assert_eq!(config.poll_interval_ms, 9000);
+        assert_eq!(config.extra_games, ["old.exe", "my game.exe"]);
+    }
+
+    #[test]
+    fn add_game_avoids_duplicates_and_rejects_invalid_input() {
+        assert_eq!(with_extra_game("", Path::new("CS2.EXE")).unwrap(), None);
+        assert_eq!(
+            with_extra_game("extra_games = [\"MyGame.EXE\"]", Path::new("mygame.exe")).unwrap(),
+            None
+        );
+        assert!(with_extra_game("extra_games = [1]", Path::new("new.exe")).is_err());
+        assert!(with_extra_game("", Path::new("not-a-game.txt")).is_err());
+        let updated = with_extra_game("", Path::new("new.exe")).unwrap().unwrap();
+        assert_eq!(parse_merged(Some(&updated)).0.extra_games, ["new.exe"]);
+    }
 
     #[test]
     fn default_config_is_valid_and_has_no_steam_in_games() {

@@ -1,12 +1,18 @@
 //! Ícone na bandeja do sistema (System Tray) usando Win32 nativo.
+use std::ffi::OsString;
 use std::mem::size_of;
-use std::path::Path;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use windows::core::{w, PCWSTR};
+use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::UI::Controls::Dialogs::{
+    CommDlgExtendedError, GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+    OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
 use windows::Win32::UI::Shell::{
     ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NOTIFYICONDATAW,
@@ -15,11 +21,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, MessageBoxW,
     PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
-    TrackPopupMenu, TranslateMessage, HICON, IDI_APPLICATION, LR_DEFAULTCOLOR, MB_ICONERROR, MB_OK,
-    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SW_SHOWNORMAL,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
-    WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP,
-    WM_USER, WNDCLASSW,
+    TrackPopupMenu, TranslateMessage, HICON, IDI_APPLICATION, LR_DEFAULTCOLOR, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_OK, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+    SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_COMMAND, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_NULL, WM_QUERYENDSESSION,
+    WM_RBUTTONUP, WM_USER, WNDCLASSW,
 };
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/gameboost.png");
@@ -32,6 +38,7 @@ const ID_OPEN_CONFIG: usize = 1002;
 const ID_OPEN_LOG: usize = 1003;
 const ID_EXIT: usize = 1004;
 const ID_TOGGLE_AUTOSTART: usize = 1005;
+const ID_ADD_GAME: usize = 1006;
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static SHARED: OnceLock<TrayState> = OnceLock::new();
@@ -237,6 +244,72 @@ unsafe fn notify_icon(hwnd: HWND, msg: windows::Win32::UI::Shell::NOTIFY_ICON_ME
     let _ = Shell_NotifyIconW(msg, &nid);
 }
 
+fn select_game(hwnd: HWND, language: Language) -> Result<Option<PathBuf>, u32> {
+    let mut path = vec![0u16; 32_768];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: hwnd,
+        lpstrFilter: language.choose(
+            w!("Executables (*.exe)\0*.exe\0"),
+            w!("Executáveis (*.exe)\0*.exe\0"),
+        ),
+        nFilterIndex: 1,
+        lpstrFile: PWSTR(path.as_mut_ptr()),
+        nMaxFile: path.len() as u32,
+        lpstrTitle: language.choose(
+            w!("Select the game's executable"),
+            w!("Selecione o executável do jogo"),
+        ),
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    if !unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
+        return match unsafe { CommDlgExtendedError() }.0 {
+            0 => Ok(None), // The user canceled.
+            code => Err(code),
+        };
+    }
+    let end = path.iter().position(|&ch| ch == 0).unwrap_or(path.len());
+    Ok(Some(PathBuf::from(OsString::from_wide(&path[..end]))))
+}
+
+fn add_game(hwnd: HWND, language: Language) {
+    let (message, icon) = match select_game(hwnd, language) {
+        Ok(None) => return,
+        Ok(Some(path)) => match crate::config::add_game(&path) {
+            Ok(true) => (
+                language.choose(
+                    w!("Game added to the detection list."),
+                    w!("Jogo adicionado à lista de detecção."),
+                ),
+                MB_ICONINFORMATION,
+            ),
+            Ok(false) => (
+                language.choose(
+                    w!("This game is already in the detection list."),
+                    w!("Este jogo já está na lista de detecção."),
+                ),
+                MB_ICONINFORMATION,
+            ),
+            Err(error) => {
+                crate::log(&format!("add game: {error}"));
+                (language.choose(w!("Could not add the game. Select an .exe and check the log for details."), w!("Não foi possível adicionar o jogo. Selecione um .exe e confira os detalhes no log.")), MB_ICONERROR)
+            }
+        },
+        Err(code) => {
+            crate::log(&format!("add game file picker: {code:#x}"));
+            (
+                language.choose(
+                    w!("Could not open the file picker. Check the log for details."),
+                    w!("Não foi possível abrir o seletor de arquivos. Confira os detalhes no log."),
+                ),
+                MB_ICONERROR,
+            )
+        }
+    };
+    unsafe { MessageBoxW(hwnd, message, w!("GameBoost"), MB_OK | icon) };
+}
+
 unsafe fn show_menu(hwnd: HWND) {
     let Some(st) = SHARED.get() else { return };
     let Ok(menu) = CreatePopupMenu() else { return };
@@ -253,6 +326,12 @@ unsafe fn show_menu(hwnd: HWND) {
         language.choose(w!("Pause"), w!("Pausar"))
     };
     let _ = AppendMenuW(menu, MF_STRING, ID_TOGGLE_PAUSE, pause_label);
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        ID_ADD_GAME,
+        language.choose(w!("Add game…"), w!("Adicionar jogo…")),
+    );
     let _ = AppendMenuW(
         menu,
         MF_STRING,
@@ -339,6 +418,7 @@ unsafe extern "system" fn wnd_proc(
                         st.paused.store(next, Ordering::Release);
                         st.signal_wake();
                     }
+                    ID_ADD_GAME => add_game(hwnd, st.language),
                     ID_OPEN_CONFIG => (st.on_open_config)(),
                     ID_OPEN_LOG => (st.on_open_log)(),
                     ID_TOGGLE_AUTOSTART => {

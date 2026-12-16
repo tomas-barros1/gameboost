@@ -27,7 +27,9 @@ GameBoost doesn't cap background CPU usage or guarantee higher FPS. It's most us
 
 Built-in detection includes CS2, VALORANT, Fortnite, Overwatch, League of Legends, Dota 2, Diablo IV, PUBG, Rocket League, Elden Ring, Cyberpunk 2077, and more. See the [full executable list](default_config.toml).
 
-Don't see your game? Find its `.exe` in **Task Manager → Details**, then choose **Open config.toml** in the tray menu and edit the existing `extra_games` line:
+Don't see your game? Right-click the tray icon, choose **Add game…**, and select the game's `.exe`. GameBoost adds it to the detection list without requiring a restart. If you're not sure which executable to choose, check **Task Manager → Details** while the game is running.
+
+You can also choose **Open config.toml** in the tray menu and edit the existing `extra_games` line:
 
 ```toml
 extra_games = ["mygame.exe"]
